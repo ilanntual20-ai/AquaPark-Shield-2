@@ -13,8 +13,18 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function authHeaders() {
+  const cookie = process.env.ROBLOX_COOKIE;
+  if (!cookie) return {};
+  const value = cookie.startsWith('.ROBLOSECURITY=') ? cookie : `.ROBLOSECURITY=${cookie}`;
+  return { Cookie: value };
+}
+
 async function getGroupInfo(groupId) {
-  const res = await axios.get(`${ROBLOX_GROUPS_API}/v1/groups/${groupId}`, { timeout: 10_000 });
+  const res = await axios.get(`${ROBLOX_GROUPS_API}/v1/groups/${groupId}`, {
+    timeout: 10_000,
+    headers: authHeaders(),
+  });
   return res.data;
 }
 
@@ -35,7 +45,7 @@ async function fetchAllGroupMembers(groupId, onProgress) {
 
     let res;
     try {
-      res = await axios.get(url, { timeout: 15_000 });
+      res = await axios.get(url, { timeout: 15_000, headers: authHeaders() });
     } catch (err) {
       const status = err.response?.status;
       if (status === 429) {
