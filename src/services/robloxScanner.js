@@ -13,22 +13,9 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function authHeaders() {
-  const raw = process.env.ROBLOX_COOKIE;
-  if (!raw) return {};
-  // Strip whitespace and any non-printable ASCII that causes ERR_INVALID_CHAR
-  const sanitized = raw.trim().replace(/[^\x20-\x7E]/g, '');
-  if (!sanitized) return {};
-  const value = sanitized.startsWith('.ROBLOSECURITY=')
-    ? sanitized
-    : `.ROBLOSECURITY=${sanitized}`;
-  return { Cookie: value };
-}
-
 async function getGroupInfo(groupId) {
   const res = await axios.get(`${ROBLOX_GROUPS_API}/v1/groups/${groupId}`, {
     timeout: 10_000,
-    headers: authHeaders(),
   });
   return res.data;
 }
@@ -55,7 +42,7 @@ async function fetchAllGroupMembers(groupId, onProgress) {
 
     let res;
     try {
-      res = await axios.get(url, { timeout: 15_000, headers: authHeaders() });
+      res = await axios.get(url, { timeout: 15_000 });
     } catch (err) {
       const status = err.response?.status;
       if (status === 429) {
@@ -125,8 +112,8 @@ async function scanGroup(groupId, flaggedBy = 'system') {
           ON CONFLICT (roblox_id) DO UPDATE SET
             roblox_username = EXCLUDED.roblox_username,
             reason = CASE
-              WHEN flagged_players.source = 'manual' THEN EXCLUDED.reason
-              ELSE flagged_players.reason
+              WHEN flagged_players.source = 'manual' THEN flagged_players.reason
+              ELSE EXCLUDED.reason
             END
         `, [m.userId, m.username, reason, flaggedBy]);
       }

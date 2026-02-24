@@ -1230,9 +1230,9 @@ async function deactivateKey(id, name) {
 // ─── Scan Logs ───────────────────────────────────────────────────────────────
 async function loadScanLogs(page = 1) {
   scanLogPage = Math.max(1, page);
-  const type  = document.getElementById('sl-filter')?.value ?? '';
+  const status = document.getElementById('sl-filter')?.value ?? '';
   let url = `/admin/scans?page=${scanLogPage}&limit=20`;
-  if (type) url += `&type=${encodeURIComponent(type)}`;
+  if (status) url += `&status=${encodeURIComponent(status)}`;
 
   const tbody = document.getElementById('sl-body');
   tbody.innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';

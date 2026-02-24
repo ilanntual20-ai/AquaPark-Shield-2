@@ -243,13 +243,17 @@ router.delete('/servers/:serverId', async (req, res, next) => {
 router.get('/scans', async (req, res, next) => {
   try {
     const { page, limit, offset } = paginate(req);
-    const { type } = req.query;
+    const { type, status } = req.query;
     const clauses = [];
     const params  = [];
 
     if (type) {
       params.push(type);
       clauses.push(`scan_type = $${params.length}`);
+    }
+    if (status) {
+      params.push(status);
+      clauses.push(`status = $${params.length}`);
     }
 
     const where      = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
