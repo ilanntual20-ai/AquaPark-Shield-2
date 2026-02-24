@@ -14,9 +14,14 @@ function sleep(ms) {
 }
 
 function authHeaders() {
-  const cookie = process.env.ROBLOX_COOKIE;
-  if (!cookie) return {};
-  const value = cookie.startsWith('.ROBLOSECURITY=') ? cookie : `.ROBLOSECURITY=${cookie}`;
+  const raw = process.env.ROBLOX_COOKIE;
+  if (!raw) return {};
+  // Strip whitespace and any non-printable ASCII that causes ERR_INVALID_CHAR
+  const sanitized = raw.trim().replace(/[^\x20-\x7E]/g, '');
+  if (!sanitized) return {};
+  const value = sanitized.startsWith('.ROBLOSECURITY=')
+    ? sanitized
+    : `.ROBLOSECURITY=${sanitized}`;
   return { Cookie: value };
 }
 
