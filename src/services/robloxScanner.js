@@ -18,13 +18,19 @@ async function getGroupInfo(groupId) {
   return res.data;
 }
 
+function robloxErrMsg(err) {
+  const body = err.response?.data;
+  const msg  = body?.errors?.[0]?.message ?? body?.message ?? null;
+  return msg ? `Roblox: ${msg}` : `HTTP ${err.response?.status ?? 'unknown'}`;
+}
+
 async function fetchAllGroupMembers(groupId, onProgress) {
   const members = [];
   let cursor    = '';
 
   do {
     const url = `${ROBLOX_GROUPS_API}/v1/groups/${groupId}/users`
-              + `?limit=${PAGE_SIZE}&sortOrder=Asc`
+              + `?limit=${PAGE_SIZE}`
               + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
 
     let res;
@@ -37,10 +43,9 @@ async function fetchAllGroupMembers(groupId, onProgress) {
         await sleep(RATE_LIMIT_WAIT);
         continue;
       }
-      if (status === 400) throw new Error(`Invalid or inaccessible group ID: ${groupId}`);
+      if (status === 403) throw new Error(`Group ${groupId} members list is private or requires login — ${robloxErrMsg(err)}`);
       if (status === 404) throw new Error(`Group ${groupId} does not exist on Roblox`);
-      if (status === 403) throw new Error(`Group ${groupId} is private or access denied`);
-      throw new Error(`Roblox API error ${status ?? 'unknown'}: ${err.message}`);
+      throw new Error(`Failed to fetch members for group ${groupId} — ${robloxErrMsg(err)}`);
     }
 
     const { data, nextPageCursor } = res.data;
