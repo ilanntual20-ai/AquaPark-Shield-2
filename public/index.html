@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Technified Shield</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:          #0c0c0f;
+      --surface:     #111116;
+      --surface2:    #18181f;
+      --surface3:    #1f1f28;
+      --border:      #26263a;
+      --accent:      #7c6fff;
+      --accent-dim:  rgba(124,111,255,.13);
+      --red:         #e05555;
+      --red-dim:     rgba(224,85,85,.13);
+      --green:       #3ecf8e;
+      --green-dim:   rgba(62,207,142,.13);
+      --yellow:      #f5a623;
+      --yellow-dim:  rgba(245,166,35,.13);
+      --text:        #e0e0ec;
+      --muted:       #72728a;
+      --sidebar-w:   214px;
+      --r:           8px;
+      --r-sm:        5px;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      font-size: 13.5px;
+      line-height: 1.5;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+    }
+
+    /* ── Overlay ─────────────────────────────────────────────────────────── */
+    #overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.75);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 999;
+      backdrop-filter: blur(4px);
+    }
+    #overlay.hidden { display: none; }
+
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 32px 28px;
+      width: 360px;
+      display: flex; flex-direction: column; gap: 18px;
+    }
+    .modal-logo { font-size: 22px; font-weight: 700; color: var(--accent); }
+    .modal-sub  { font-size: 13px; color: var(--muted); margin-top: -10px; }
+    .modal-err  { font-size: 12px; color: var(--red); display: none; }
+
+    /* ── Sidebar ─────────────────────────────────────────────────────────── */
+    .sidebar {
+      width: var(--sidebar-w);
+      min-height: 100vh;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .sidebar-logo {
+      padding: 18px 16px 14px;
+      font-size: 14px; font-weight: 700;
+      color: var(--text);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .sidebar-logo span { color: var(--accent); }
+
+    nav { flex: 1; padding: 10px 8px; display: flex; flex-direction: column; gap: 1px; }
+
+    nav a {
+      display: flex; align-items: center; gap: 9px;
+      padding: 8px 10px;
+      border-radius: var(--r-sm);
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13px;
+      transition: background .12s, color .12s;
+      cursor: pointer;
+      user-select: none;
+    }
+    nav a .icon { font-size: 15px; width: 18px; text-align: center; flex-shrink: 0; }
+    nav a:hover  { background: var(--surface2); color: var(--text); }
+    nav a.active { background: var(--accent-dim); color: var(--accent); }
+
+    .sidebar-footer {
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .sidebar-footer .key-label { font-weight: 600; margin-bottom: 2px; }
+    .sidebar-footer .key-val {
+      font-family: monospace; font-size: 11px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .sidebar-footer button {
+      background: none; border: none;
+      color: var(--accent); font-size: 11.5px;
+      cursor: pointer; padding: 0; margin-top: 4px;
+      font-family: inherit;
+    }
+    .sidebar-footer button:hover { text-decoration: underline; }
+
+    /* ── Main ────────────────────────────────────────────────────────────── */
+    #app { display: flex; width: 100%; height: 100vh; }
+    #app.hidden { display: none; }
+
+    main {
+      flex: 1; overflow-y: auto;
+      display: flex; flex-direction: column;
+      min-width: 0;
+    }
+
+    .topbar {
+      padding: 20px 24px 0;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px;
+      position: sticky; top: 0;
+      background: var(--bg);
+      z-index: 10;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar h1 { font-size: 18px; font-weight: 600; }
+    .topbar-right { display: flex; gap: 8px; align-items: center; }
+
+    .content {
+      padding: 20px 24px 48px;
+      display: flex; flex-direction: column;
+      gap: 18px;
+    }
+
+    /* ── Tabs ────────────────────────────────────────────────────────────── */
+    .tab { display: none; flex-direction: column; gap: 18px; }
+    .tab.active { display: flex; }
+
+    /* ── Stat cards ──────────────────────────────────────────────────────── */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 12px;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      padding: 16px;
+    }
+    .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+    .stat-val   { font-size: 30px; font-weight: 700; margin-top: 4px; line-height: 1; }
+    .stat-val.accent { color: var(--accent); }
+
+    /* ── Card ────────────────────────────────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      padding: 18px;
+    }
+    .card-title {
+      font-size: 13.5px; font-weight: 600;
+      margin-bottom: 14px;
+    }
+    .card-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+    /* ── Table ───────────────────────────────────────────────────────────── */
+    .tbl-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th {
+      text-align: left; font-size: 11px;
+      text-transform: uppercase; letter-spacing: .5px;
+      color: var(--muted); padding: 6px 10px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px; vertical-align: middle;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: var(--surface2); }
+    .empty { text-align: center; color: var(--muted); padding: 28px; font-size: 13px; }
+
+    /* ── Badges ──────────────────────────────────────────────────────────── */
+    .badge {
+      display: inline-flex; align-items: center;
+      padding: 2px 8px; border-radius: 4px;
+      font-size: 11px; font-weight: 600; white-space: nowrap;
+    }
+    .b-group    { background: var(--accent-dim); color: var(--accent); }
+    .b-discord  { background: rgba(88,101,242,.15); color: #8a9fff; }
+    .b-manual   { background: var(--green-dim);  color: var(--green); }
+    .b-completed{ background: var(--green-dim);  color: var(--green); }
+    .b-failed   { background: var(--red-dim);    color: var(--red); }
+    .b-running  { background: var(--yellow-dim); color: var(--yellow); }
+    .b-pending  { background: var(--accent-dim); color: var(--accent); }
+    .b-admin    { background: var(--red-dim);    color: var(--red); }
+
+    /* ── Forms ───────────────────────────────────────────────────────────── */
+    .form-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+    .fg { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 120px; }
+    label { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="search"],
+    select {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      color: var(--text);
+      padding: 8px 11px;
+      font-size: 13px;
+      outline: none;
+      width: 100%;
+      font-family: inherit;
+      transition: border-color .15s;
+      appearance: none;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    input::placeholder { color: var(--muted); }
+    select option { background: var(--surface2); }
+
+    /* ── Buttons ─────────────────────────────────────────────────────────── */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 16px;
+      border-radius: var(--r-sm);
+      border: none;
+      font-size: 13px; font-weight: 500;
+      cursor: pointer; font-family: inherit;
+      white-space: nowrap;
+      transition: opacity .15s, background .15s;
+    }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn:not(:disabled):hover { opacity: .85; }
+    .btn-primary { background: var(--accent);   color: #fff; }
+    .btn-danger  { background: var(--red);      color: #fff; }
+    .btn-ghost   { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+    .btn-sm { padding: 5px 11px; font-size: 12px; }
+
+    /* ── Toolbar ─────────────────────────────────────────────────────────── */
+    .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+    .toolbar input[type="search"] { max-width: 240px; }
+    .toolbar select { max-width: 160px; }
+
+    /* ── Pagination ──────────────────────────────────────────────────────── */
+    .pagination {
+      display: flex; align-items: center; gap: 8px;
+      margin-top: 12px; font-size: 12.5px; color: var(--muted);
+    }
+    .pagination .total { margin-left: auto; }
+
+    /* ── Key reveal ──────────────────────────────────────────────────────── */
+    .key-box {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      padding: 10px 14px;
+      font-family: monospace; font-size: 12.5px;
+      word-break: break-all;
+      color: var(--green);
+    }
+
+    /* ── Checkbox ────────────────────────────────────────────────────────── */
+    input[type="checkbox"] {
+      width: 15px; height: 15px; cursor: pointer;
+      accent-color: var(--accent);
+    }
+
+    /* ── Toast ───────────────────────────────────────────────────────────── */
+    #toasts {
+      position: fixed; bottom: 18px; right: 18px;
+      display: flex; flex-direction: column; gap: 7px;
+      z-index: 9999;
+    }
+    .toast {
+      padding: 10px 16px; border-radius: var(--r);
+      font-size: 13px; max-width: 300px;
+      animation: toastIn .18s ease;
+      pointer-events: none;
+    }
+    .t-success { background: #1a3d2f; border: 1px solid var(--green);  color: var(--green); }
+    .t-error   { background: #3d1a1a; border: 1px solid var(--red);    color: var(--red); }
+    .t-info    { background: #1e1a3d; border: 1px solid var(--accent); color: var(--accent); }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── Code ────────────────────────────────────────────────────────────── */
+    code {
+      font-family: monospace; font-size: 12px;
+      background: var(--surface2); padding: 1px 6px;
+      border-radius: 4px; color: var(--accent);
+    }
+
+    /* ── Scrollbar ───────────────────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<!-- ── Admin Key Overlay ─────────────────────────────────────────────────── -->
+<div id="overlay">
+  <div class="modal">
+    <div>
+      <div class="modal-logo">🛡 Technified Shield</div>
+      <div class="modal-sub">Enter your admin key to continue.</div>
+    </div>
+    <div class="fg">
+      <label>Admin Key</label>
+      <input type="password" id="key-input" placeholder="Paste your ADMIN_KEY here" autocomplete="off" />
+    </div>
+    <p class="modal-err" id="key-err"></p>
+    <button class="btn btn-primary" id="connect-btn" onclick="connect()">Connect →</button>
+  </div>
+</div>
+
+<!-- ── App Shell ─────────────────────────────────────────────────────────── -->
+<div id="app" class="hidden">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-logo">🛡 <span>Technified Shield</span></div>
+    <nav>
+      <a data-tab="overview" class="active" onclick="nav('overview',this)">
+        <span class="icon">◈</span> Overview
+      </a>
+      <a data-tab="flagged" onclick="nav('flagged',this)">
+        <span class="icon">⚑</span> Flagged Players
+      </a>
+      <a data-tab="scan" onclick="nav('scan',this)">
+        <span class="icon">⟳</span> Scan
+      </a>
+      <a data-tab="keys" onclick="nav('keys',this)">
+        <span class="icon">⚿</span> API Keys
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="key-label">Admin Key</div>
+      <div class="key-val" id="key-display">—</div>
+      <button onclick="logout()">Change key</button>
+    </div>
+  </aside>
+
+  <!-- Content -->
+  <main>
+    <div class="topbar">
+      <h1 id="page-title">Overview</h1>
+      <div class="topbar-right">
+        <button class="btn btn-ghost btn-sm" onclick="refresh()">↺ Refresh</button>
+      </div>
+    </div>
+
+    <div class="content">
+
+      <!-- ── Overview ─────────────────────────────────────────────────── -->
+      <div class="tab active" id="tab-overview">
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-label">Flagged Players</div>
+            <div class="stat-val accent" id="s-players">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Discord Members</div>
+            <div class="stat-val accent" id="s-discord">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Watched Groups</div>
+            <div class="stat-val" id="s-groups">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Active API Keys</div>
+            <div class="stat-val" id="s-keys">—</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Recent Scans</div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Type</th><th>Target</th><th>Members Found</th><th>Status</th><th>Started</th>
+                </tr>
+              </thead>
+              <tbody id="scans-body">
+                <tr><td colspan="5" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Flagged Players ───────────────────────────────────────────── -->
+      <div class="tab" id="tab-flagged">
+
+        <div class="card">
+          <div class="card-title">Flag a Player Manually</div>
+          <div class="form-row">
+            <div class="fg" style="max-width:160px">
+              <label>Roblox ID</label>
+              <input type="text" id="mf-id" placeholder="123456789" />
+            </div>
+            <div class="fg" style="max-width:180px">
+              <label>Username (optional)</label>
+              <input type="text" id="mf-user" placeholder="PlayerName" />
+            </div>
+            <div class="fg">
+              <label>Reason</label>
+              <input type="text" id="mf-reason" placeholder="e.g. Known condo host" />
+            </div>
+            <button class="btn btn-primary" style="flex-shrink:0" onclick="manualFlag()">Flag</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Flagged Players</div>
+          <div class="toolbar">
+            <input type="search" id="fp-search" placeholder="Search by ID or username…" oninput="debouncedSearch()" />
+            <select id="fp-source" onchange="loadFlagged(1)">
+              <option value="">All sources</option>
+              <option value="roblox_group">Roblox Group</option>
+              <option value="discord_server">Discord Server</option>
+              <option value="manual">Manual</option>
+            </select>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Roblox ID</th><th>Username</th><th>Reason</th><th>Source</th><th>Flagged</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="flagged-body">
+                <tr><td colspan="6" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <button class="btn btn-ghost btn-sm" id="fp-prev" onclick="loadFlagged(flaggedPage-1)">← Prev</button>
+            <span id="fp-page">1 / 1</span>
+            <button class="btn btn-ghost btn-sm" id="fp-next" onclick="loadFlagged(flaggedPage+1)">Next →</button>
+            <span class="total" id="fp-total"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Scan ──────────────────────────────────────────────────────── -->
+      <div class="tab" id="tab-scan">
+
+        <div class="card-row">
+          <div class="card">
+            <div class="card-title">Scan Roblox Group</div>
+            <div class="fg" style="margin-bottom:12px">
+              <label>Group ID</label>
+              <input type="text" id="sg-id" placeholder="e.g. 12345678" />
+            </div>
+            <button class="btn btn-primary" id="sg-btn" onclick="scanGroup()">Start Scan</button>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Scan Discord Server</div>
+            <div class="fg" style="margin-bottom:12px">
+              <label>Invite URL or Code</label>
+              <input type="text" id="sd-invite" placeholder="e.g. discord.gg/abc123" />
+            </div>
+            <button class="btn btn-primary" id="sd-btn" onclick="scanDiscord()">Start Scan</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
+            <span>Watched Roblox Groups</span>
+            <button class="btn btn-ghost btn-sm" onclick="rescanAll()">↺ Rescan All</button>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Group ID</th><th>Name</th><th>Members</th><th>Last Scanned</th><th>Auto Rescan</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="groups-body">
+                <tr><td colspan="6" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ── API Keys ──────────────────────────────────────────────────── -->
+      <div class="tab" id="tab-keys">
+
+        <div class="card">
+          <div class="card-title">Create API Key</div>
+          <div class="form-row">
+            <div class="fg">
+              <label>Key Name</label>
+              <input type="text" id="nk-name" placeholder="e.g. Sword Fight Game" />
+            </div>
+            <div class="fg">
+              <label>Owner (optional)</label>
+              <input type="text" id="nk-owner" placeholder="Your Roblox username" />
+            </div>
+            <button class="btn btn-primary" style="flex-shrink:0" onclick="createKey()">Create Key</button>
+          </div>
+        </div>
+
+        <div class="card" id="key-reveal" style="display:none">
+          <div class="card-title" style="color:var(--green)">✓ Key Created — Save it now!</div>
+          <p style="font-size:12.5px;color:var(--muted);margin-bottom:10px">
+            This is the only time the key will be shown.
+          </p>
+          <div class="key-box" id="key-reveal-val"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Active API Keys</div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th><th>Owner</th><th>Requests</th><th>Last Used</th><th>Type</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="keys-body">
+                <tr><td colspan="6" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- .content -->
+  </main>
+</div><!-- #app -->
+
+<div id="toasts"></div>
+
+<script>
+// ─── State ──────────────────────────────────────────────────────────────────
+let ADMIN_KEY    = '';
+let flaggedPage  = 1;
+let flaggedPages = 1;
+let searchTimer  = null;
+
+const TITLES = {
+  overview: 'Overview',
+  flagged:  'Flagged Players',
+  scan:     'Scan',
+  keys:     'API Keys',
+};
+
+// ─── API wrapper ─────────────────────────────────────────────────────────────
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Admin-Key': ADMIN_KEY,
+      ...(opts.headers || {}),
+    },
+  });
+
+  if (res.status === 401 || res.status === 403) {
+    toast('Admin key rejected — please reconnect.', 'error');
+    logout();
+    throw new Error('Unauthorized');
+  }
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+// ─── Auth ────────────────────────────────────────────────────────────────────
+async function connect() {
+  const key = document.getElementById('key-input').value.trim();
+  if (!key) return;
+
+  const btn  = document.getElementById('connect-btn');
+  const errEl = document.getElementById('key-err');
+  errEl.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = 'Connecting…';
+
+  // Quick validation
+  try {
+    const res = await fetch('/admin/stats', {
+      headers: { 'X-Admin-Key': key, 'Content-Type': 'application/json' },
+    });
+    if (res.status === 401 || res.status === 403) throw new Error('Invalid admin key.');
+    if (!res.ok) throw new Error('Server error — is the API running?');
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.style.display = 'block';
+    btn.disabled = false;
+    btn.textContent = 'Connect →';
+    return;
+  }
+
+  ADMIN_KEY = key;
+  localStorage.setItem('ts_key', key);
+  document.getElementById('overlay').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  document.getElementById('key-display').textContent =
+    key.slice(0, 10) + '…' + key.slice(-4);
+  btn.disabled = false;
+  btn.textContent = 'Connect →';
+  loadTab('overview');
+}
+
+function logout() {
+  localStorage.removeItem('ts_key');
+  ADMIN_KEY = '';
+  document.getElementById('key-input').value = '';
+  document.getElementById('key-err').style.display = 'none';
+  document.getElementById('overlay').classList.remove('hidden');
+  document.getElementById('app').classList.add('hidden');
+}
+
+document.getElementById('key-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') connect();
+});
+
+// ─── Navigation ──────────────────────────────────────────────────────────────
+function nav(tabName, el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('nav a').forEach(a => a.classList.remove('active'));
+  document.getElementById('tab-' + tabName).classList.add('active');
+  el.classList.add('active');
+  document.getElementById('page-title').textContent = TITLES[tabName];
+  loadTab(tabName);
+}
+
+function loadTab(name) {
+  if (name === 'overview') { loadStats(); loadScans(); }
+  if (name === 'flagged')  { loadFlagged(1); }
+  if (name === 'scan')     { loadGroups(); }
+  if (name === 'keys')     { loadKeys(); }
+}
+
+function refresh() {
+  const active = document.querySelector('.tab.active');
+  if (!active) return;
+  loadTab(active.id.replace('tab-', ''));
+  toast('Refreshed', 'info');
+}
+
+// ─── Overview ────────────────────────────────────────────────────────────────
+async function loadStats() {
+  try {
+    const d = await api('/admin/stats');
+    set('s-players', d.flaggedRobloxPlayers  ?? '—');
+    set('s-discord',  d.flaggedDiscordMembers ?? '—');
+    set('s-groups',   d.watchedGroups         ?? '—');
+    set('s-keys',     d.activeApiKeys         ?? '—');
+  } catch (_) {}
+}
+
+async function loadScans() {
+  const tbody = document.getElementById('scans-body');
+  try {
+    const d = await api('/admin/scans?limit=12');
+    if (!d.scans?.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty">No scans yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = d.scans.map(s => `
+      <tr>
+        <td><span class="badge ${s.scan_type === 'roblox_group' ? 'b-group' : 'b-discord'}">
+          ${s.scan_type === 'roblox_group' ? 'Roblox' : 'Discord'}
+        </span></td>
+        <td>${esc(s.target_name || s.target_id)}</td>
+        <td>${s.total_found}</td>
+        <td><span class="badge b-${s.status}">${s.status}</span></td>
+        <td>${fmtDate(s.started_at)}</td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="5" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
+// ─── Flagged Players ─────────────────────────────────────────────────────────
+async function loadFlagged(page = 1) {
+  flaggedPage = Math.max(1, page);
+  const search = document.getElementById('fp-search').value.trim();
+  const source = document.getElementById('fp-source').value;
+
+  let url = `/admin/flagged?page=${flaggedPage}&limit=25`;
+  if (search) url += `&search=${encodeURIComponent(search)}`;
+  if (source) url += `&source=${encodeURIComponent(source)}`;
+
+  const tbody = document.getElementById('flagged-body');
+  tbody.innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';
+
+  try {
+    const d = await api(url);
+    flaggedPages = d.pagination?.pages || 1;
+
+    set('fp-page',  `${flaggedPage} / ${flaggedPages}`);
+    set('fp-total', `${d.pagination?.total ?? 0} total`);
+    document.getElementById('fp-prev').disabled = flaggedPage <= 1;
+    document.getElementById('fp-next').disabled = flaggedPage >= flaggedPages;
+
+    if (!d.players?.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No players found.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = d.players.map(p => `
+      <tr>
+        <td><code>${esc(p.roblox_id)}</code></td>
+        <td>${esc(p.roblox_username || '—')}</td>
+        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+            title="${esc(p.reason)}">${esc(p.reason)}</td>
+        <td><span class="badge ${srcBadge(p.source)}">${srcLabel(p.source)}</span></td>
+        <td style="white-space:nowrap;color:var(--muted)">${fmtDate(p.flagged_at)}</td>
+        <td><button class="btn btn-danger btn-sm" onclick="unflag('${esc(p.roblox_id)}')">Remove</button></td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
+function debouncedSearch() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => loadFlagged(1), 320);
+}
+
+async function unflag(id) {
+  if (!confirm(`Remove player ${id} from the flagged list?`)) return;
+  try {
+    await api(`/admin/flagged/${id}`, { method: 'DELETE' });
+    toast(`Player ${id} removed.`, 'success');
+    loadFlagged(flaggedPage);
+    loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function manualFlag() {
+  const id     = document.getElementById('mf-id').value.trim();
+  const user   = document.getElementById('mf-user').value.trim();
+  const reason = document.getElementById('mf-reason').value.trim();
+  if (!id) { toast('Roblox ID is required.', 'error'); return; }
+
+  try {
+    await api('/admin/flagged', {
+      method: 'POST',
+      body: JSON.stringify({ robloxId: id, username: user || undefined, reason: reason || undefined }),
+    });
+    document.getElementById('mf-id').value     = '';
+    document.getElementById('mf-user').value   = '';
+    document.getElementById('mf-reason').value = '';
+    toast('Player flagged.', 'success');
+    loadFlagged(1);
+    loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ─── Scan ────────────────────────────────────────────────────────────────────
+async function scanGroup() {
+  const id  = document.getElementById('sg-id').value.trim();
+  const btn = document.getElementById('sg-btn');
+  if (!id) { toast('Enter a group ID.', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Starting…';
+  try {
+    await api('/admin/scan/group', { method: 'POST', body: JSON.stringify({ groupId: id }) });
+    document.getElementById('sg-id').value = '';
+    toast(`Group ${id} scan started! Check Overview for status.`, 'success');
+    loadGroups();
+  } catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; btn.textContent = 'Start Scan'; }
+}
+
+async function scanDiscord() {
+  const inv = document.getElementById('sd-invite').value.trim();
+  const btn = document.getElementById('sd-btn');
+  if (!inv) { toast('Enter an invite URL or code.', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Starting…';
+  try {
+    await api('/admin/scan/discord', { method: 'POST', body: JSON.stringify({ invite: inv }) });
+    document.getElementById('sd-invite').value = '';
+    toast('Discord scan started! Check Overview for status.', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; btn.textContent = 'Start Scan'; }
+}
+
+async function rescanAll() {
+  if (!confirm('Trigger an immediate rescan of all watched groups?')) return;
+  try {
+    await api('/admin/scan/rescan-all', { method: 'POST' });
+    toast('Rescan started for all watched groups.', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function loadGroups() {
+  const tbody = document.getElementById('groups-body');
+  try {
+    const d = await api('/admin/groups');
+    if (!d.groups?.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No groups watched yet. Scan a group above to add it.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = d.groups.map(g => `
+      <tr>
+        <td><code>${esc(g.group_id)}</code></td>
+        <td>${esc(g.group_name || '—')}</td>
+        <td>${g.member_count ?? 0}</td>
+        <td style="color:var(--muted);white-space:nowrap">${g.last_scanned ? fmtDate(g.last_scanned) : 'Never'}</td>
+        <td>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="checkbox" ${g.auto_rescan ? 'checked' : ''}
+              onchange="toggleRescan('${esc(g.group_id)}', this.checked)" />
+            <span style="color:var(--muted)">Auto</span>
+          </label>
+        </td>
+        <td><button class="btn btn-danger btn-sm" onclick="removeGroup('${esc(g.group_id)}')">Remove</button></td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
+async function toggleRescan(groupId, enabled) {
+  try {
+    await api(`/admin/groups/${groupId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ autoRescan: enabled }),
+    });
+    toast(`Auto-rescan ${enabled ? 'enabled' : 'disabled'}.`, 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function removeGroup(groupId) {
+  if (!confirm(`Remove group ${groupId} from the watch list?\nFlagged players will NOT be removed.`)) return;
+  try {
+    await api(`/admin/groups/${groupId}`, { method: 'DELETE' });
+    toast(`Group ${groupId} removed.`, 'success');
+    loadGroups(); loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ─── API Keys ─────────────────────────────────────────────────────────────────
+async function loadKeys() {
+  const tbody = document.getElementById('keys-body');
+  try {
+    const d = await api('/admin/apikeys');
+    if (!d.keys?.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No API keys yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = d.keys.map(k => `
+      <tr>
+        <td>${esc(k.name)}</td>
+        <td>${esc(k.owner || '—')}</td>
+        <td>${k.request_count ?? 0}</td>
+        <td style="color:var(--muted);white-space:nowrap">${k.last_used ? fmtDate(k.last_used) : 'Never'}</td>
+        <td>${k.is_admin ? '<span class="badge b-admin">Admin</span>' : '<span style="color:var(--muted)">Game</span>'}</td>
+        <td><button class="btn btn-danger btn-sm" onclick="deactivateKey(${k.id}, '${esc(k.name)}')">Deactivate</button></td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
+async function createKey() {
+  const name  = document.getElementById('nk-name').value.trim();
+  const owner = document.getElementById('nk-owner').value.trim();
+  if (!name) { toast('Key name is required.', 'error'); return; }
+
+  try {
+    const d = await api('/admin/apikeys', {
+      method: 'POST',
+      body: JSON.stringify({ name, owner: owner || undefined }),
+    });
+    document.getElementById('nk-name').value  = '';
+    document.getElementById('nk-owner').value = '';
+
+    const reveal = document.getElementById('key-reveal');
+    document.getElementById('key-reveal-val').textContent = d.key;
+    reveal.style.display = 'block';
+    reveal.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    toast('Key created — save it now!', 'success');
+    loadKeys(); loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deactivateKey(id, name) {
+  if (!confirm(`Deactivate key "${name}"?`)) return;
+  try {
+    await api(`/admin/apikeys/${id}`, { method: 'DELETE' });
+    toast(`Key "${name}" deactivated.`, 'success');
+    loadKeys(); loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ─── Toast ───────────────────────────────────────────────────────────────────
+function toast(msg, type = 'info') {
+  const el = document.createElement('div');
+  el.className = `toast t-${type}`;
+  el.textContent = msg;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+function set(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = val;
+}
+
+function esc(s) {
+  return String(s ?? '')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function fmtDate(s) {
+  if (!s) return '—';
+  try {
+    const d = new Date(s.includes('T') ? s : s + 'Z');
+    return d.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+  } catch { return s; }
+}
+
+function srcBadge(s) {
+  if (s === 'roblox_group')   return 'b-group';
+  if (s === 'discord_server') return 'b-discord';
+  return 'b-manual';
+}
+function srcLabel(s) {
+  if (s === 'roblox_group')   return 'Group';
+  if (s === 'discord_server') return 'Discord';
+  return 'Manual';
+}
+
+// ─── Boot ────────────────────────────────────────────────────────────────────
+const saved = localStorage.getItem('ts_key');
+if (saved) {
+  document.getElementById('key-input').value = saved;
+  ADMIN_KEY = saved;
+  connect();
+}
+</script>
+</body>
+</html>
