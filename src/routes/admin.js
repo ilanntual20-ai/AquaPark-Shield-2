@@ -129,6 +129,28 @@ router.get('/discord-flagged', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+router.post('/discord-flagged', async (req, res, next) => {
+  try {
+    const { discordId, username, notes } = req.body;
+    if (!discordId || !/^\d+$/.test(String(discordId))) {
+      return res.status(400).json({ error: 'Valid numeric discordId is required' });
+    }
+    const by = req.apiKey?.name || 'admin';
+
+    await db.run(`
+      INSERT INTO discord_flagged (discord_id, discord_username, flagged_by, notes)
+      VALUES ($1, $2, $3, $4)
+      ON CONFLICT (discord_id) DO UPDATE SET
+        discord_username = COALESCE(EXCLUDED.discord_username, discord_flagged.discord_username),
+        flagged_by       = EXCLUDED.flagged_by,
+        notes            = COALESCE(EXCLUDED.notes, discord_flagged.notes)
+    `, [String(discordId), username || null, by, notes || null]);
+
+    logger.info(`Discord member manually flagged: ${discordId}`, { by });
+    res.status(201).json({ success: true, discordId: String(discordId) });
+  } catch (err) { next(err); }
+});
+
 router.delete('/discord-flagged/:discordId', async (req, res, next) => {
   try {
     const result = await db.run('DELETE FROM discord_flagged WHERE discord_id = $1', [req.params.discordId]);

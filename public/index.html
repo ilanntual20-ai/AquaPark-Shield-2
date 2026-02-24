@@ -463,7 +463,7 @@
         <span class="icon">◈</span> Overview
       </a>
       <a data-tab="flagged" onclick="nav('flagged',this)">
-        <span class="icon">⚑</span> Flagged Players
+        <span class="icon">⚑</span> Flagged
       </a>
       <a data-tab="scan" onclick="nav('scan',this)">
         <span class="icon">⟳</span> Scan
@@ -531,8 +531,11 @@
         </div>
       </div>
 
-      <!-- ── Flagged Players ───────────────────────────────────────────── -->
+      <!-- ── Flagged ──────────────────────────────────────────────────── -->
       <div class="tab" id="tab-flagged">
+
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.8px;
+                    color:var(--muted);font-weight:600;padding:0 2px">Roblox</div>
 
         <div class="card">
           <div class="card-title">Flag a Player Manually</div>
@@ -581,6 +584,53 @@
             <span id="fp-page">1 / 1</span>
             <button class="btn btn-ghost btn-sm" id="fp-next" onclick="loadFlagged(flaggedPage+1)">Next →</button>
             <span class="total" id="fp-total"></span>
+          </div>
+        </div>
+
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.8px;
+                    color:var(--muted);font-weight:600;padding:0 2px;margin-top:4px">Discord</div>
+
+        <div class="card">
+          <div class="card-title">Flag a Discord Member Manually</div>
+          <div class="form-row">
+            <div class="fg" style="max-width:180px">
+              <label>Discord ID</label>
+              <input type="text" id="df-id" placeholder="e.g. 123456789012345678" />
+            </div>
+            <div class="fg" style="max-width:180px">
+              <label>Username (optional)</label>
+              <input type="text" id="df-user" placeholder="user#0000" />
+            </div>
+            <div class="fg">
+              <label>Notes (optional)</label>
+              <input type="text" id="df-notes" placeholder="e.g. Condo organiser" />
+            </div>
+            <button class="btn btn-primary" style="flex-shrink:0" onclick="manualFlagDiscord()">Flag</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Flagged Discord Members</div>
+          <div class="toolbar">
+            <input type="search" id="df-search" placeholder="Search by ID or username…" oninput="debouncedDiscordSearch()" />
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Discord ID</th><th>Username</th><th>Notes</th><th>Server</th><th>Flagged</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="discord-body">
+                <tr><td colspan="6" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <button class="btn btn-ghost btn-sm" id="df-prev" onclick="loadDiscordFlagged(discordPage-1)">← Prev</button>
+            <span id="df-page">1 / 1</span>
+            <button class="btn btn-ghost btn-sm" id="df-next" onclick="loadDiscordFlagged(discordPage+1)">Next →</button>
+            <span class="total" id="df-total"></span>
           </div>
         </div>
       </div>
@@ -689,10 +739,13 @@ let ADMIN_KEY    = '';
 let flaggedPage  = 1;
 let flaggedPages = 1;
 let searchTimer  = null;
+let discordPage  = 1;
+let discordPages = 1;
+let discordTimer = null;
 
 const TITLES = {
   overview: 'Overview',
-  flagged:  'Flagged Players',
+  flagged:  'Flagged',
   scan:     'Scan',
   lookup:   'Roblox Lookup',
   keys:     'API Keys',
@@ -781,7 +834,7 @@ function nav(tabName, el) {
 
 function loadTab(name) {
   if (name === 'overview') { loadStats(); loadScans(); }
-  if (name === 'flagged')  { loadFlagged(1); }
+  if (name === 'flagged')  { loadFlagged(1); loadDiscordFlagged(1); }
   if (name === 'scan')     { loadGroups(); }
   if (name === 'keys')     { loadKeys(); }
   // lookup loads on demand
@@ -903,6 +956,82 @@ async function manualFlag() {
     document.getElementById('mf-reason').value = '';
     toast('Player flagged.', 'success');
     loadFlagged(1);
+    loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ─── Discord Flagged ─────────────────────────────────────────────────────────
+async function loadDiscordFlagged(page = 1) {
+  discordPage = Math.max(1, page);
+  const search = document.getElementById('df-search').value.trim();
+
+  let url = `/admin/discord-flagged?page=${discordPage}&limit=25`;
+  if (search) url += `&search=${encodeURIComponent(search)}`;
+
+  const tbody = document.getElementById('discord-body');
+  tbody.innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';
+
+  try {
+    const d = await api(url);
+    discordPages = d.pagination?.pages || 1;
+
+    set('df-page',  `${discordPage} / ${discordPages}`);
+    set('df-total', `${d.pagination?.total ?? 0} total`);
+    document.getElementById('df-prev').disabled = discordPage <= 1;
+    document.getElementById('df-next').disabled = discordPage >= discordPages;
+
+    if (!d.members?.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No Discord members flagged yet.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = d.members.map(m => `
+      <tr>
+        <td><code>${esc(m.discord_id)}</code></td>
+        <td>${esc(m.discord_username || '—')}</td>
+        <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)"
+            title="${esc(m.notes)}">${esc(m.notes || '—')}</td>
+        <td style="color:var(--muted)">${esc(m.server_name || '—')}</td>
+        <td style="white-space:nowrap;color:var(--muted)">${fmtDate(m.flagged_at)}</td>
+        <td><button class="btn btn-danger btn-sm" onclick="unflagDiscord('${esc(m.discord_id)}')">Remove</button></td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
+function debouncedDiscordSearch() {
+  clearTimeout(discordTimer);
+  discordTimer = setTimeout(() => loadDiscordFlagged(1), 320);
+}
+
+async function manualFlagDiscord() {
+  const id    = document.getElementById('df-id').value.trim();
+  const user  = document.getElementById('df-user').value.trim();
+  const notes = document.getElementById('df-notes').value.trim();
+  if (!id) { toast('Discord ID is required.', 'error'); return; }
+
+  try {
+    await api('/admin/discord-flagged', {
+      method: 'POST',
+      body: JSON.stringify({ discordId: id, username: user || undefined, notes: notes || undefined }),
+    });
+    document.getElementById('df-id').value    = '';
+    document.getElementById('df-user').value  = '';
+    document.getElementById('df-notes').value = '';
+    toast('Discord member flagged.', 'success');
+    loadDiscordFlagged(1);
+    loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function unflagDiscord(id) {
+  if (!confirm(`Remove Discord member ${id} from the flagged list?`)) return;
+  try {
+    await api(`/admin/discord-flagged/${id}`, { method: 'DELETE' });
+    toast(`Discord member ${id} removed.`, 'success');
+    loadDiscordFlagged(discordPage);
     loadStats();
   } catch (e) { toast(e.message, 'error'); }
 }
