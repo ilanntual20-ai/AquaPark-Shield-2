@@ -906,6 +906,18 @@ function refresh() {
   toast('Refreshed', 'info');
 }
 
+// ─── Error row toggle ────────────────────────────────────────────────────────
+function toggleErr(rowId) {
+  const row = document.getElementById(rowId);
+  if (!row) return;
+  const open    = row.style.display !== 'none';
+  row.style.display = open ? 'none' : 'table-row';
+  // flip the arrow prefix (ov- or sl-)
+  const prefix  = rowId.startsWith('ov-') ? 'ov-arr-' : 'sl-arr-';
+  const arrEl   = document.getElementById(prefix + rowId.replace(/^(ov|sl)-/, ''));
+  if (arrEl) arrEl.textContent = open ? '▶' : '▼';
+}
+
 // ─── Overview ────────────────────────────────────────────────────────────────
 async function loadStats() {
   try {
@@ -927,22 +939,27 @@ async function loadScans() {
     }
     tbody.innerHTML = d.scans.map(s => {
       const failed  = s.status === 'failed';
+      const hasErr  = failed && s.error_message;
       const typeLabel = s.scan_type === 'roblox_group' ? 'Roblox' : 'Discord';
       const typeBadge = s.scan_type === 'roblox_group' ? 'b-group' : 'b-discord';
       const duration  = s.completed_at
         ? fmtDuration(s.started_at, s.completed_at)
         : (s.status === 'running' ? 'Running…' : '—');
       return `
-        <tr>
+        <tr ${hasErr ? `onclick="toggleErr('ov-${s.id}')" style="cursor:pointer"` : ''}>
           <td><span class="badge ${typeBadge}">${typeLabel}</span></td>
           <td>${esc(s.target_name || s.target_id)}</td>
           <td>${s.total_found ?? 0}</td>
           <td><span class="badge b-${s.status}">${s.status}</span></td>
           <td style="color:var(--muted);white-space:nowrap">${fmtDate(s.started_at)}</td>
-          <td style="color:var(--muted)">${duration}</td>
+          <td style="color:var(--muted)">
+            ${hasErr
+              ? `<span id="ov-arr-${s.id}" style="color:var(--red);font-size:11px;margin-right:6px">▶</span>`
+              : ''}${duration}
+          </td>
         </tr>
-        ${failed && s.error_message ? `
-        <tr>
+        ${hasErr ? `
+        <tr id="ov-${s.id}" style="display:none">
           <td colspan="6" style="padding:0 12px 10px">
             <div style="padding:8px 12px;background:var(--red-dim);
                         border:1px solid rgba(255,69,58,.2);border-radius:6px;
@@ -1320,22 +1337,27 @@ async function loadScanLogs(page = 1) {
 
     tbody.innerHTML = d.scans.map(s => {
       const failed    = s.status === 'failed';
+      const hasErr    = failed && s.error_message;
       const typeLabel = s.scan_type === 'roblox_group' ? 'Roblox' : 'Discord';
       const typeBadge = s.scan_type === 'roblox_group' ? 'b-group' : 'b-discord';
       const duration  = s.completed_at
         ? fmtDuration(s.started_at, s.completed_at)
         : (s.status === 'running' ? 'Running…' : '—');
       return `
-        <tr>
+        <tr ${hasErr ? `onclick="toggleErr('sl-${s.id}')" style="cursor:pointer"` : ''}>
           <td><span class="badge ${typeBadge}">${typeLabel}</span></td>
           <td>${esc(s.target_name || s.target_id)}</td>
           <td>${s.total_found ?? 0}</td>
           <td><span class="badge b-${s.status}">${s.status}</span></td>
           <td style="color:var(--muted);white-space:nowrap">${fmtDate(s.started_at)}</td>
-          <td style="color:var(--muted)">${duration}</td>
+          <td style="color:var(--muted)">
+            ${hasErr
+              ? `<span id="sl-arr-${s.id}" style="color:var(--red);font-size:11px;margin-right:6px">▶</span>`
+              : ''}${duration}
+          </td>
         </tr>
-        ${failed && s.error_message ? `
-        <tr>
+        ${hasErr ? `
+        <tr id="sl-${s.id}" style="display:none">
           <td colspan="6" style="padding:0 12px 10px">
             <div style="padding:8px 12px;background:var(--red-dim);
                         border:1px solid rgba(255,69,58,.2);border-radius:6px;
