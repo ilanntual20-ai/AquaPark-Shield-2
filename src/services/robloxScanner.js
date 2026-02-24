@@ -31,12 +31,16 @@ async function fetchAllGroupMembers(groupId, onProgress) {
     try {
       res = await axios.get(url, { timeout: 15_000 });
     } catch (err) {
-      if (err.response?.status === 429) {
+      const status = err.response?.status;
+      if (status === 429) {
         logger.warn(`[RobloxScanner] Rate-limited — waiting ${RATE_LIMIT_WAIT}ms`);
         await sleep(RATE_LIMIT_WAIT);
         continue;
       }
-      throw err;
+      if (status === 400) throw new Error(`Invalid or inaccessible group ID: ${groupId}`);
+      if (status === 404) throw new Error(`Group ${groupId} does not exist on Roblox`);
+      if (status === 403) throw new Error(`Group ${groupId} is private or access denied`);
+      throw new Error(`Roblox API error ${status ?? 'unknown'}: ${err.message}`);
     }
 
     const { data, nextPageCursor } = res.data;
@@ -71,6 +75,10 @@ async function scanGroup(groupId, flaggedBy = 'system') {
       const info = await getGroupInfo(groupId);
       groupName  = info.name;
     } catch (e) {
+      const status = e.response?.status;
+      if (status === 400 || status === 404) {
+        throw new Error(`Group ${groupId} does not exist on Roblox — check the ID and try again`);
+      }
       logger.warn(`[RobloxScanner] Could not fetch group info for ${groupId}`, { error: e.message });
     }
 
