@@ -24,6 +24,37 @@ async function safe(fn) {
   try { return await fn(); } catch { return null; }
 }
 
+// POST /admin/lookup/resolve-usernames
+// Body: { usernames: string[] }
+router.post('/resolve-usernames', async (req, res, next) => {
+  try {
+    const { usernames } = req.body;
+    if (!Array.isArray(usernames) || usernames.length === 0) {
+      return res.status(400).json({ error: '"usernames" must be a non-empty array' });
+    }
+    if (usernames.length > 100) {
+      return res.status(400).json({ error: 'Maximum 100 usernames per request' });
+    }
+
+    const rblRes = await axios.post(
+      `${API.users}/v1/usernames/users`,
+      { usernames, excludeBannedUsers: false },
+      { timeout: 10_000 }
+    );
+
+    const resolved = rblRes.data.data.map(u => ({
+      requestedUsername: u.requestedUsername,
+      username:          u.name,
+      userId:            String(u.id),
+    }));
+
+    const foundSet = new Set(resolved.map(r => r.requestedUsername.toLowerCase()));
+    const notFound = usernames.filter(u => !foundSet.has(u.toLowerCase()));
+
+    res.json({ resolved, notFound });
+  } catch (err) { next(err); }
+});
+
 // GET /admin/lookup/:robloxId
 router.get('/:robloxId', async (req, res, next) => {
   try {

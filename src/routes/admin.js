@@ -3,6 +3,7 @@
 const express        = require('express');
 const router         = express.Router();
 const { v4: uuidv4 } = require('uuid');
+const axios          = require('axios');
 
 const db               = require('../database');
 const { requireAdmin } = require('../middleware/auth');
@@ -92,6 +93,75 @@ router.post('/flagged', async (req, res, next) => {
 
     logger.info(`Player manually flagged: ${robloxId}`, { by });
     res.status(201).json({ success: true, robloxId: String(robloxId) });
+  } catch (err) { next(err); }
+});
+
+// POST /admin/flagged/mass
+// Body: { entries: string[], reason: string }
+router.post('/flagged/mass', async (req, res, next) => {
+  try {
+    const { entries, reason } = req.body;
+    if (!Array.isArray(entries) || entries.length === 0) {
+      return res.status(400).json({ error: '"entries" must be a non-empty array' });
+    }
+    if (!reason || typeof reason !== 'string' || !reason.trim()) {
+      return res.status(400).json({ error: '"reason" is required' });
+    }
+    if (entries.length > 500) {
+      return res.status(400).json({ error: 'Maximum 500 entries per request' });
+    }
+
+    const by            = req.apiKey?.name || 'admin';
+    const trimmedReason = reason.trim();
+
+    // Split into numeric IDs and usernames
+    const ids       = entries.filter(e =>  /^\d+$/.test(String(e).trim())).map(e => ({ userId: String(e).trim(), username: null }));
+    const usernames = entries.filter(e => !/^\d+$/.test(String(e).trim())).map(e => String(e).trim()).filter(Boolean);
+
+    // Resolve usernames → IDs via Roblox API (max 100 per request)
+    let resolvedUsers = [];
+    let notFound      = [];
+
+    for (let i = 0; i < usernames.length; i += 100) {
+      const batch = usernames.slice(i, i + 100);
+      try {
+        const rblRes = await axios.post(
+          'https://users.roblox.com/v1/usernames/users',
+          { usernames: batch, excludeBannedUsers: false },
+          { timeout: 10_000 }
+        );
+        const resolved = rblRes.data.data.map(u => ({ userId: String(u.id), username: u.name }));
+        resolvedUsers.push(...resolved);
+
+        const foundSet = new Set(resolved.map(r => r.username.toLowerCase()));
+        notFound.push(...batch.filter(u => !foundSet.has(u.toLowerCase())));
+      } catch (err) {
+        logger.warn('[MassFlag] Username resolution failed for batch', { error: err.message });
+        notFound.push(...batch);
+      }
+    }
+
+    const toFlag = [...ids, ...resolvedUsers];
+    let flagged  = 0;
+
+    for (const { userId, username } of toFlag) {
+      try {
+        await db.run(`
+          INSERT INTO flagged_players (roblox_id, roblox_username, reason, flagged_by, source)
+          VALUES ($1, $2, $3, $4, 'manual')
+          ON CONFLICT (roblox_id) DO UPDATE SET
+            roblox_username = COALESCE(EXCLUDED.roblox_username, flagged_players.roblox_username),
+            reason          = EXCLUDED.reason,
+            flagged_by      = EXCLUDED.flagged_by
+        `, [userId, username || null, trimmedReason, by]);
+        flagged++;
+      } catch (err) {
+        logger.warn(`[MassFlag] Failed to flag ${userId}`, { error: err.message });
+      }
+    }
+
+    logger.info(`[MassFlag] ${flagged}/${entries.length} players flagged`, { by });
+    res.json({ success: true, flagged, notFound, total: entries.length });
   } catch (err) { next(err); }
 });
 

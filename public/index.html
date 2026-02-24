@@ -323,9 +323,15 @@
     .fg { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 120px; }
     label { font-size: 11.5px; color: var(--muted); font-weight: 600; }
 
+    textarea {
+      resize: vertical;
+      min-height: 100px;
+    }
+
     input[type="text"],
     input[type="password"],
     input[type="search"],
+    textarea,
     select {
       background: var(--surface2);
       border: 1px solid var(--border);
@@ -339,7 +345,7 @@
       transition: border-color .15s, box-shadow .15s;
       appearance: none;
     }
-    input:focus, select:focus {
+    input:focus, select:focus, textarea:focus {
       border-color: var(--accent);
       box-shadow: 0 0 0 3px rgba(10,132,255,.14);
     }
@@ -557,6 +563,21 @@
         </div>
 
         <div class="card">
+          <div class="card-title">Mass Flag</div>
+          <div class="fg" style="margin-bottom:10px">
+            <label>Usernames or IDs <span style="color:var(--muted);font-weight:400">(one per line — mix of both works)</span></label>
+            <textarea id="bulk-entries" rows="6"
+              placeholder="BrokenHat&#10;123456789&#10;SomeUsername&#10;987654321"></textarea>
+          </div>
+          <div class="fg" style="margin-bottom:14px;max-width:420px">
+            <label>Reason</label>
+            <input type="text" id="bulk-reason" placeholder="e.g. NSFW/Condo community member" />
+          </div>
+          <button class="btn btn-danger" id="bulk-btn" onclick="massFlag()">⚑ Flag All</button>
+          <div id="bulk-result" style="margin-top:12px"></div>
+        </div>
+
+        <div class="card">
           <div class="card-title">Flagged Players</div>
           <div class="toolbar">
             <input type="search" id="fp-search" placeholder="Search by ID or username…" oninput="debouncedSearch()" />
@@ -709,9 +730,9 @@
         <div class="card">
           <div class="card-title">Roblox User Lookup</div>
           <div class="form-row">
-            <div class="fg" style="max-width:260px">
-              <label>Roblox User ID</label>
-              <input type="text" id="lu-id" placeholder="e.g. 123456789"
+            <div class="fg" style="max-width:300px">
+              <label>Roblox User ID or Username</label>
+              <input type="text" id="lu-id" placeholder="e.g. 123456789 or PlayerName"
                      onkeydown="if(event.key==='Enter')doLookup()" />
             </div>
             <button class="btn btn-primary" id="lu-btn" onclick="doLookup()">Look Up</button>
@@ -1131,6 +1152,44 @@ async function rescanAll() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+async function massFlag() {
+  const raw    = document.getElementById('bulk-entries').value;
+  const reason = document.getElementById('bulk-reason').value.trim();
+  const btn    = document.getElementById('bulk-btn');
+  const result = document.getElementById('bulk-result');
+
+  const entries = raw.split('\n').map(s => s.trim()).filter(Boolean);
+  if (!entries.length) { toast('Enter at least one username or ID.', 'error'); return; }
+  if (!reason)         { toast('Enter a reason.', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Flagging…';
+  result.innerHTML = '<span style="color:var(--muted);font-size:13px">Processing…</span>';
+
+  try {
+    const d = await api('/admin/flagged/mass', {
+      method: 'POST',
+      body: JSON.stringify({ entries, reason }),
+    });
+    const notFoundHtml = d.notFound?.length
+      ? `<div style="margin-top:8px;font-size:12.5px;color:var(--yellow)">
+           Not found on Roblox: ${d.notFound.map(u => esc(u)).join(', ')}
+         </div>`
+      : '';
+    result.innerHTML = `
+      <div style="padding:10px 12px;background:var(--green-dim);
+                  border:1px solid rgba(50,215,75,.2);border-radius:8px;font-size:13px">
+        <span style="color:var(--green);font-weight:600">✓ ${d.flagged} players flagged</span>
+        <span style="color:var(--muted);margin-left:8px">of ${d.total} submitted</span>
+      </div>${notFoundHtml}`;
+    document.getElementById('bulk-entries').value = '';
+    loadFlagged(1); loadStats();
+  } catch (e) {
+    result.innerHTML = `<span style="color:var(--red);font-size:12.5px">${esc(e.message)}</span>`;
+  } finally {
+    btn.disabled = false; btn.textContent = '⚑ Flag All';
+  }
+}
+
 async function loadGroups() {
   const tbody = document.getElementById('groups-body');
   try {
@@ -1294,16 +1353,29 @@ async function loadScanLogs(page = 1) {
 
 // ─── Lookup ──────────────────────────────────────────────────────────────────
 async function doLookup() {
-  const id  = document.getElementById('lu-id').value.trim();
+  const raw = document.getElementById('lu-id').value.trim();
   const btn = document.getElementById('lu-btn');
   const box = document.getElementById('lu-results');
 
-  if (!/^\d+$/.test(id)) { toast('Enter a valid numeric Roblox ID.', 'error'); return; }
+  if (!raw) { toast('Enter a username or ID.', 'error'); return; }
 
   btn.disabled = true; btn.textContent = 'Loading…';
   box.innerHTML = '<div class="card"><div class="empty">Fetching data from Roblox…</div></div>';
 
   try {
+    let id = raw;
+    if (!/^\d+$/.test(raw)) {
+      // Resolve username → ID first
+      const r = await api('/admin/lookup/resolve-usernames', {
+        method: 'POST',
+        body: JSON.stringify({ usernames: [raw] }),
+      });
+      if (!r.resolved?.length) {
+        box.innerHTML = `<div class="card"><div class="empty">Username "${esc(raw)}" not found on Roblox.</div></div>`;
+        return;
+      }
+      id = r.resolved[0].userId;
+    }
     const d = await api(`/admin/lookup/${id}`);
     renderLookup(d, box);
   } catch (e) {
