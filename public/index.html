@@ -1313,6 +1313,30 @@ async function doLookup() {
   }
 }
 
+async function flagFromLookup(userId, username) {
+  const reasonEl = document.getElementById('lu-flag-reason');
+  const reason   = reasonEl?.value.trim();
+  if (!reason) { toast('Enter a reason before flagging.', 'error'); return; }
+
+  try {
+    await api('/admin/flagged', {
+      method: 'POST',
+      body: JSON.stringify({ robloxId: userId, username, reason }),
+    });
+    toast(`${username} flagged.`, 'success');
+    doLookup();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function unflagFromLookup(userId) {
+  if (!confirm('Remove flag from this player?')) return;
+  try {
+    await api(`/admin/flagged/${userId}`, { method: 'DELETE' });
+    toast('Flag removed.', 'success');
+    doLookup();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
 function presenceLabel(t) {
   return (['Offline','Online','In Game','In Studio'])[t] ?? 'Unknown';
 }
@@ -1345,11 +1369,22 @@ function renderLookup(d, box) {
 
   const flagBanner = isFlagged
     ? `<div style="margin-top:10px;padding:10px 12px;background:var(--red-dim);
-                   border:1px solid rgba(255,69,58,.2);border-radius:8px;font-size:12.5px">
-         <span style="color:var(--red);font-weight:600">Flagged:</span>
-         <span style="color:var(--text-2)"> ${esc(flagInfo.reason)}</span>
+                   border:1px solid rgba(255,69,58,.2);border-radius:8px;font-size:12.5px;
+                   display:flex;align-items:center;justify-content:space-between;gap:12px">
+         <div>
+           <span style="color:var(--red);font-weight:600">Flagged:</span>
+           <span style="color:var(--text-2)"> ${esc(flagInfo.reason)}</span>
+         </div>
+         <button class="btn btn-ghost btn-sm" style="flex-shrink:0"
+                 onclick="unflagFromLookup('${esc(user.id)}')">Remove Flag</button>
        </div>`
-    : '';
+    : `<div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+         <input type="text" id="lu-flag-reason"
+                placeholder="Flag reason… (e.g. NSFW/Condo member)"
+                style="flex:1;max-width:340px" />
+         <button class="btn btn-danger btn-sm"
+                 onclick="flagFromLookup('${esc(user.id)}', '${esc(user.username)}')">⚑ Flag</button>
+       </div>`;
 
   const friendRows = sortedFriends.length === 0
     ? `<tr><td colspan="3" class="empty">No friends or list is private.</td></tr>`
