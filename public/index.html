@@ -520,7 +520,7 @@
             <table>
               <thead>
                 <tr>
-                  <th>Type</th><th>Target</th><th>Members Found</th><th>Status</th><th>Started</th>
+                  <th>Type</th><th>Target</th><th>Found</th><th>Status</th><th>Started</th><th>Duration</th>
                 </tr>
               </thead>
               <tbody id="scans-body">
@@ -649,6 +649,36 @@
 
         <div class="card">
           <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
+            <span>Scan Logs</span>
+            <select id="sl-filter" onchange="loadScanLogs(1)" style="max-width:140px">
+              <option value="">All</option>
+              <option value="failed">Failed only</option>
+              <option value="completed">Completed</option>
+              <option value="running">Running</option>
+            </select>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Type</th><th>Target</th><th>Found</th><th>Status</th><th>Started</th><th>Duration</th>
+                </tr>
+              </thead>
+              <tbody id="sl-body">
+                <tr><td colspan="6" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <button class="btn btn-ghost btn-sm" id="sl-prev" onclick="loadScanLogs(scanLogPage-1)">← Prev</button>
+            <span id="sl-page">1 / 1</span>
+            <button class="btn btn-ghost btn-sm" id="sl-next" onclick="loadScanLogs(scanLogPage+1)">Next →</button>
+            <span class="total" id="sl-total"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
             <span>Watched Roblox Groups</span>
             <button class="btn btn-ghost btn-sm" onclick="rescanAll()">↺ Rescan All</button>
           </div>
@@ -742,6 +772,8 @@ let searchTimer  = null;
 let discordPage  = 1;
 let discordPages = 1;
 let discordTimer = null;
+let scanLogPage  = 1;
+let scanLogPages = 1;
 
 const TITLES = {
   overview: 'Overview',
@@ -835,7 +867,7 @@ function nav(tabName, el) {
 function loadTab(name) {
   if (name === 'overview') { loadStats(); loadScans(); }
   if (name === 'flagged')  { loadFlagged(1); loadDiscordFlagged(1); }
-  if (name === 'scan')     { loadGroups(); }
+  if (name === 'scan')     { loadGroups(); loadScanLogs(1); }
   if (name === 'keys')     { loadKeys(); }
   // lookup loads on demand
 }
@@ -861,24 +893,41 @@ async function loadStats() {
 async function loadScans() {
   const tbody = document.getElementById('scans-body');
   try {
-    const d = await api('/admin/scans?limit=12');
+    const d = await api('/admin/scans?limit=15');
     if (!d.scans?.length) {
-      tbody.innerHTML = '<tr><td colspan="5" class="empty">No scans yet.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No scans yet.</td></tr>';
       return;
     }
-    tbody.innerHTML = d.scans.map(s => `
-      <tr>
-        <td><span class="badge ${s.scan_type === 'roblox_group' ? 'b-group' : 'b-discord'}">
-          ${s.scan_type === 'roblox_group' ? 'Roblox' : 'Discord'}
-        </span></td>
-        <td>${esc(s.target_name || s.target_id)}</td>
-        <td>${s.total_found}</td>
-        <td><span class="badge b-${s.status}">${s.status}</span></td>
-        <td>${fmtDate(s.started_at)}</td>
-      </tr>
-    `).join('');
+    tbody.innerHTML = d.scans.map(s => {
+      const failed  = s.status === 'failed';
+      const typeLabel = s.scan_type === 'roblox_group' ? 'Roblox' : 'Discord';
+      const typeBadge = s.scan_type === 'roblox_group' ? 'b-group' : 'b-discord';
+      const duration  = s.completed_at
+        ? fmtDuration(s.started_at, s.completed_at)
+        : (s.status === 'running' ? 'Running…' : '—');
+      return `
+        <tr>
+          <td><span class="badge ${typeBadge}">${typeLabel}</span></td>
+          <td>${esc(s.target_name || s.target_id)}</td>
+          <td>${s.total_found ?? 0}</td>
+          <td><span class="badge b-${s.status}">${s.status}</span></td>
+          <td style="color:var(--muted);white-space:nowrap">${fmtDate(s.started_at)}</td>
+          <td style="color:var(--muted)">${duration}</td>
+        </tr>
+        ${failed && s.error_message ? `
+        <tr>
+          <td colspan="6" style="padding:0 12px 10px">
+            <div style="padding:8px 12px;background:var(--red-dim);
+                        border:1px solid rgba(255,69,58,.2);border-radius:6px;
+                        font-size:12px;color:var(--red);font-family:'SF Mono',monospace">
+              ✗ ${esc(s.error_message)}
+            </div>
+          </td>
+        </tr>` : ''}
+      `;
+    }).join('');
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="5" class="empty">${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -1178,6 +1227,62 @@ async function deactivateKey(id, name) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+// ─── Scan Logs ───────────────────────────────────────────────────────────────
+async function loadScanLogs(page = 1) {
+  scanLogPage = Math.max(1, page);
+  const type  = document.getElementById('sl-filter')?.value ?? '';
+  let url = `/admin/scans?page=${scanLogPage}&limit=20`;
+  if (type) url += `&type=${encodeURIComponent(type)}`;
+
+  const tbody = document.getElementById('sl-body');
+  tbody.innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';
+
+  try {
+    const d = await api(url);
+    scanLogPages = d.pagination?.pages || 1;
+    set('sl-page',  `${scanLogPage} / ${scanLogPages}`);
+    set('sl-total', `${d.pagination?.total ?? 0} total`);
+    document.getElementById('sl-prev').disabled = scanLogPage <= 1;
+    document.getElementById('sl-next').disabled = scanLogPage >= scanLogPages;
+
+    if (!d.scans?.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No scans found.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = d.scans.map(s => {
+      const failed    = s.status === 'failed';
+      const typeLabel = s.scan_type === 'roblox_group' ? 'Roblox' : 'Discord';
+      const typeBadge = s.scan_type === 'roblox_group' ? 'b-group' : 'b-discord';
+      const duration  = s.completed_at
+        ? fmtDuration(s.started_at, s.completed_at)
+        : (s.status === 'running' ? 'Running…' : '—');
+      return `
+        <tr>
+          <td><span class="badge ${typeBadge}">${typeLabel}</span></td>
+          <td>${esc(s.target_name || s.target_id)}</td>
+          <td>${s.total_found ?? 0}</td>
+          <td><span class="badge b-${s.status}">${s.status}</span></td>
+          <td style="color:var(--muted);white-space:nowrap">${fmtDate(s.started_at)}</td>
+          <td style="color:var(--muted)">${duration}</td>
+        </tr>
+        ${failed && s.error_message ? `
+        <tr>
+          <td colspan="6" style="padding:0 12px 10px">
+            <div style="padding:8px 12px;background:var(--red-dim);
+                        border:1px solid rgba(255,69,58,.2);border-radius:6px;
+                        font-size:12px;color:var(--red);font-family:'SF Mono',monospace">
+              ✗ ${esc(s.error_message)}
+            </div>
+          </td>
+        </tr>` : ''}
+      `;
+    }).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
 // ─── Lookup ──────────────────────────────────────────────────────────────────
 async function doLookup() {
   const id  = document.getElementById('lu-id').value.trim();
@@ -1341,6 +1446,17 @@ function esc(s) {
   return String(s ?? '')
     .replace(/&/g,'&amp;').replace(/</g,'&lt;')
     .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function fmtDuration(start, end) {
+  try {
+    const ms = new Date(end) - new Date(start);
+    if (ms < 0) return '—';
+    const s = Math.floor(ms / 1000);
+    if (s < 60)   return `${s}s`;
+    if (s < 3600) return `${Math.floor(s/60)}m ${s%60}s`;
+    return `${Math.floor(s/3600)}h ${Math.floor((s%3600)/60)}m`;
+  } catch { return '—'; }
 }
 
 function fmtDate(s) {
