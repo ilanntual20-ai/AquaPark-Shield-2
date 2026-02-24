@@ -7,7 +7,6 @@ const express = require('express');
 
 const logger             = require('./utils/logger');
 const db                 = require('./database');
-const { startBot }       = require('./services/discordBot');
 const { startScheduler } = require('./services/scheduler');
 
 const checkRouter  = require('./routes/check');
@@ -74,10 +73,6 @@ async function start() {
 
   app.listen(PORT, () => {
     logger.info(`Technified Shield listening on port ${PORT}`);
-
-    startBot().catch((err) =>
-      logger.warn('Discord bot did not start', { error: err.message })
-    );
 
     startScheduler();
   });
