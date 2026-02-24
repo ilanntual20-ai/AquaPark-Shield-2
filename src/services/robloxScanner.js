@@ -29,9 +29,14 @@ async function getGroupInfo(groupId) {
 }
 
 function robloxErrMsg(err) {
-  const body = err.response?.data;
-  const msg  = body?.errors?.[0]?.message ?? body?.message ?? null;
-  return msg ? `Roblox: ${msg}` : `HTTP ${err.response?.status ?? 'unknown'}`;
+  const body   = err.response?.data;
+  const rblMsg = body?.errors?.[0]?.message ?? body?.message ?? null;
+  if (rblMsg) return `Roblox: ${rblMsg}`;
+  if (err.response?.status) return `HTTP ${err.response.status}`;
+  if (err.code === 'ECONNABORTED') return 'Request timed out';
+  if (err.code === 'ENOTFOUND')    return 'DNS lookup failed — cannot reach Roblox API';
+  if (err.code === 'ECONNREFUSED') return 'Connection refused';
+  return err.code ? `Network error: ${err.code}` : err.message;
 }
 
 async function fetchAllGroupMembers(groupId, onProgress) {
