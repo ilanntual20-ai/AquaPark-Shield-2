@@ -1,104 +1,134 @@
 'use strict';
 
-require('dotenv').config();
-const Database = require('better-sqlite3');
-const path = require('path');
-const fs = require('fs');
+const { Pool } = require('pg');
+const logger   = require('./utils/logger');
 
-const DB_PATH = process.env.DB_PATH || path.join(process.cwd(), 'data', 'moderation.db');
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  // Railway requires SSL in production
+  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
+  max: 20,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 5_000,
+});
 
-// Ensure the data directory exists
-const dataDir = path.dirname(path.resolve(DB_PATH));
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
+pool.on('error', (err) => {
+  logger.error('[DB] Unexpected pool error', { error: err.message });
+});
+
+// ─── Convenience wrappers ─────────────────────────────────────────────────────
+
+/** Run a query and return the full pg Result object. */
+async function run(sql, params = []) {
+  return pool.query(sql, params);
 }
 
-const db = new Database(DB_PATH);
+/** Return the first row, or null. */
+async function getOne(sql, params = []) {
+  const result = await pool.query(sql, params);
+  return result.rows[0] ?? null;
+}
 
-// Performance & safety pragmas
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
-db.pragma('synchronous = NORMAL');
+/** Return all rows. */
+async function getAll(sql, params = []) {
+  const result = await pool.query(sql, params);
+  return result.rows;
+}
 
-db.exec(`
-  -- Players flagged by Roblox ID (used by game check endpoint)
-  CREATE TABLE IF NOT EXISTS flagged_players (
-    id               INTEGER PRIMARY KEY AUTOINCREMENT,
-    roblox_id        TEXT    UNIQUE NOT NULL,
-    roblox_username  TEXT,
-    reason           TEXT    DEFAULT 'NSFW/Condo community member',
-    flagged_at       TEXT    DEFAULT (datetime('now')),
-    flagged_by       TEXT    DEFAULT 'system',
-    source           TEXT    DEFAULT 'manual',
-    notes            TEXT
-  );
+/** Run fn(client) inside a BEGIN/COMMIT transaction. Rolls back on error. */
+async function transaction(fn) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
 
-  -- Discord members flagged by Discord ID
-  CREATE TABLE IF NOT EXISTS discord_flagged (
-    id               INTEGER PRIMARY KEY AUTOINCREMENT,
-    discord_id       TEXT    UNIQUE NOT NULL,
-    discord_username TEXT,
-    server_id        TEXT,
-    server_name      TEXT,
-    flagged_at       TEXT    DEFAULT (datetime('now')),
-    flagged_by       TEXT    DEFAULT 'system',
-    notes            TEXT
-  );
+// ─── Schema init ──────────────────────────────────────────────────────────────
 
-  -- API keys for game developers and admins
-  CREATE TABLE IF NOT EXISTS api_keys (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    key_value     TEXT    UNIQUE NOT NULL,
-    name          TEXT    NOT NULL,
-    owner         TEXT,
-    is_admin      INTEGER DEFAULT 0,
-    is_active     INTEGER DEFAULT 1,
-    created_at    TEXT    DEFAULT (datetime('now')),
-    last_used     TEXT,
-    request_count INTEGER DEFAULT 0
-  );
+async function initDB() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS flagged_players (
+      id              SERIAL PRIMARY KEY,
+      roblox_id       TEXT UNIQUE NOT NULL,
+      roblox_username TEXT,
+      reason          TEXT        DEFAULT 'NSFW/Condo community member',
+      flagged_at      TIMESTAMPTZ DEFAULT NOW(),
+      flagged_by      TEXT        DEFAULT 'system',
+      source          TEXT        DEFAULT 'manual',
+      notes           TEXT
+    );
 
-  -- History of all scan jobs
-  CREATE TABLE IF NOT EXISTS scan_logs (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    scan_type     TEXT    NOT NULL,
-    target_id     TEXT    NOT NULL,
-    target_name   TEXT,
-    total_found   INTEGER DEFAULT 0,
-    status        TEXT    DEFAULT 'pending',
-    started_at    TEXT    DEFAULT (datetime('now')),
-    completed_at  TEXT,
-    error_message TEXT
-  );
+    CREATE TABLE IF NOT EXISTS discord_flagged (
+      id               SERIAL PRIMARY KEY,
+      discord_id       TEXT UNIQUE NOT NULL,
+      discord_username TEXT,
+      server_id        TEXT,
+      server_name      TEXT,
+      flagged_at       TIMESTAMPTZ DEFAULT NOW(),
+      flagged_by       TEXT        DEFAULT 'system',
+      notes            TEXT
+    );
 
-  -- Roblox groups being watched (auto-rescanned on schedule)
-  CREATE TABLE IF NOT EXISTS watched_groups (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    group_id     TEXT    UNIQUE NOT NULL,
-    group_name   TEXT,
-    added_at     TEXT    DEFAULT (datetime('now')),
-    added_by     TEXT    DEFAULT 'admin',
-    last_scanned TEXT,
-    member_count INTEGER DEFAULT 0,
-    auto_rescan  INTEGER DEFAULT 1
-  );
+    CREATE TABLE IF NOT EXISTS api_keys (
+      id            SERIAL PRIMARY KEY,
+      key_value     TEXT UNIQUE NOT NULL,
+      name          TEXT        NOT NULL,
+      owner         TEXT,
+      is_admin      BOOLEAN     DEFAULT FALSE,
+      is_active     BOOLEAN     DEFAULT TRUE,
+      created_at    TIMESTAMPTZ DEFAULT NOW(),
+      last_used     TIMESTAMPTZ,
+      request_count INTEGER     DEFAULT 0
+    );
 
-  -- Discord servers that have been scanned
-  CREATE TABLE IF NOT EXISTS watched_servers (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    server_id    TEXT    UNIQUE NOT NULL,
-    server_name  TEXT,
-    added_at     TEXT    DEFAULT (datetime('now')),
-    added_by     TEXT    DEFAULT 'admin',
-    last_scanned TEXT,
-    member_count INTEGER DEFAULT 0
-  );
+    CREATE TABLE IF NOT EXISTS scan_logs (
+      id            SERIAL PRIMARY KEY,
+      scan_type     TEXT        NOT NULL,
+      target_id     TEXT        NOT NULL,
+      target_name   TEXT,
+      total_found   INTEGER     DEFAULT 0,
+      status        TEXT        DEFAULT 'pending',
+      started_at    TIMESTAMPTZ DEFAULT NOW(),
+      completed_at  TIMESTAMPTZ,
+      error_message TEXT
+    );
 
-  -- Indexes for hot-path lookups
-  CREATE INDEX IF NOT EXISTS idx_fp_roblox_id   ON flagged_players(roblox_id);
-  CREATE INDEX IF NOT EXISTS idx_df_discord_id  ON discord_flagged(discord_id);
-  CREATE INDEX IF NOT EXISTS idx_ak_key_value   ON api_keys(key_value);
-  CREATE INDEX IF NOT EXISTS idx_sl_started_at  ON scan_logs(started_at DESC);
-`);
+    CREATE TABLE IF NOT EXISTS watched_groups (
+      id           SERIAL PRIMARY KEY,
+      group_id     TEXT UNIQUE NOT NULL,
+      group_name   TEXT,
+      added_at     TIMESTAMPTZ DEFAULT NOW(),
+      added_by     TEXT        DEFAULT 'admin',
+      last_scanned TIMESTAMPTZ,
+      member_count INTEGER     DEFAULT 0,
+      auto_rescan  BOOLEAN     DEFAULT TRUE
+    );
 
-module.exports = db;
+    CREATE TABLE IF NOT EXISTS watched_servers (
+      id           SERIAL PRIMARY KEY,
+      server_id    TEXT UNIQUE NOT NULL,
+      server_name  TEXT,
+      added_at     TIMESTAMPTZ DEFAULT NOW(),
+      added_by     TEXT        DEFAULT 'admin',
+      last_scanned TIMESTAMPTZ,
+      member_count INTEGER     DEFAULT 0
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_fp_roblox_id  ON flagged_players(roblox_id);
+    CREATE INDEX IF NOT EXISTS idx_df_discord_id ON discord_flagged(discord_id);
+    CREATE INDEX IF NOT EXISTS idx_ak_key_value  ON api_keys(key_value);
+    CREATE INDEX IF NOT EXISTS idx_sl_started_at ON scan_logs(started_at DESC);
+  `);
+
+  logger.info('[DB] Schema ready');
+}
+
+module.exports = { pool, run, getOne, getAll, transaction, initDB };

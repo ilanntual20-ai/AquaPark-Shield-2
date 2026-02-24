@@ -5,9 +5,9 @@ require('dotenv').config();
 const path    = require('path');
 const express = require('express');
 
-const logger         = require('./utils/logger');
-const db             = require('./database');
-const { startBot }   = require('./services/discordBot');
+const logger             = require('./utils/logger');
+const db                 = require('./database');
+const { startBot }       = require('./services/discordBot');
 const { startScheduler } = require('./services/scheduler');
 
 const checkRouter = require('./routes/check');
@@ -21,11 +21,10 @@ const PORT = parseInt(process.env.PORT) || 3000;
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // ─── Global middleware ────────────────────────────────────────────────────────
-app.set('trust proxy', 1); // needed for rate-limit keyGenerator to see real IPs behind a proxy
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// Simple request logger
 app.use((req, _res, next) => {
   logger.debug(`→ ${req.method} ${req.path}`);
   next();
@@ -33,18 +32,22 @@ app.use((req, _res, next) => {
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
 app.use('/api/check', checkRouter);
-app.use('/admin/scan', scanRouter);   // must be mounted before /admin so it matches first
+app.use('/admin/scan', scanRouter);
 app.use('/admin', adminRouter);
 
 // ─── Health check ─────────────────────────────────────────────────────────────
-app.get('/health', (_req, res) => {
-  const flagged = db.prepare('SELECT COUNT(*) as n FROM flagged_players').get().n;
-  res.json({
-    status:        'ok',
-    version:       '1.0.0',
-    flaggedPlayers: flagged,
-    uptime:        Math.floor(process.uptime()),
-  });
+app.get('/health', async (_req, res) => {
+  try {
+    const row = await db.getOne('SELECT COUNT(*) AS n FROM flagged_players');
+    res.json({
+      status:         'ok',
+      version:        '1.0.0',
+      flaggedPlayers: parseInt(row?.n ?? 0),
+      uptime:         Math.floor(process.uptime()),
+    });
+  } catch (err) {
+    res.status(503).json({ status: 'error', error: err.message });
+  }
 });
 
 // ─── 404 ──────────────────────────────────────────────────────────────────────
@@ -58,21 +61,29 @@ app.use((err, _req, res, _next) => {
 });
 
 // ─── Start ────────────────────────────────────────────────────────────────────
-app.listen(PORT, async () => {
-  logger.info(`Technified Shield listening on port ${PORT}`);
+async function start() {
+  // Initialise PostgreSQL schema before accepting requests
+  await db.initDB();
+  logger.info('[DB] Schema ready');
 
-  // Warn if admin key is still the default
   if (!process.env.ADMIN_KEY || process.env.ADMIN_KEY === 'change-this-admin-key-immediately') {
-    logger.warn('ADMIN_KEY is not set or is the default — please update your .env before going live!');
+    logger.warn('ADMIN_KEY is not set or is the default — please update before going live!');
   }
 
-  // Start Discord bot (non-blocking — bot is optional)
-  startBot().catch((err) =>
-    logger.warn('Discord bot did not start', { error: err.message })
-  );
+  app.listen(PORT, () => {
+    logger.info(`Technified Shield listening on port ${PORT}`);
 
-  // Start cron-based group rescanner
-  startScheduler();
+    startBot().catch((err) =>
+      logger.warn('Discord bot did not start', { error: err.message })
+    );
+
+    startScheduler();
+  });
+}
+
+start().catch((err) => {
+  logger.error('Failed to start server', { error: err.message });
+  process.exit(1);
 });
 
-module.exports = app; // exported for testing
+module.exports = app;
