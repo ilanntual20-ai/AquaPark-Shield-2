@@ -468,6 +468,9 @@
       <a data-tab="scan" onclick="nav('scan',this)">
         <span class="icon">⟳</span> Scan
       </a>
+      <a data-tab="lookup" onclick="nav('lookup',this)">
+        <span class="icon">⊕</span> Lookup
+      </a>
       <a data-tab="keys" onclick="nav('keys',this)">
         <span class="icon">⚿</span> API Keys
       </a>
@@ -585,24 +588,13 @@
       <!-- ── Scan ──────────────────────────────────────────────────────── -->
       <div class="tab" id="tab-scan">
 
-        <div class="card-row">
-          <div class="card">
-            <div class="card-title">Scan Roblox Group</div>
-            <div class="fg" style="margin-bottom:14px">
-              <label>Group ID</label>
-              <input type="text" id="sg-id" placeholder="e.g. 12345678" />
-            </div>
-            <button class="btn btn-primary" id="sg-btn" onclick="scanGroup()">Start Scan</button>
+        <div class="card">
+          <div class="card-title">Scan Roblox Group</div>
+          <div class="fg" style="margin-bottom:14px;max-width:300px">
+            <label>Group ID</label>
+            <input type="text" id="sg-id" placeholder="e.g. 12345678" />
           </div>
-
-          <div class="card">
-            <div class="card-title">Scan Discord Server</div>
-            <div class="fg" style="margin-bottom:14px">
-              <label>Invite URL or Code</label>
-              <input type="text" id="sd-invite" placeholder="e.g. discord.gg/abc123" />
-            </div>
-            <button class="btn btn-primary" id="sd-btn" onclick="scanDiscord()">Start Scan</button>
-          </div>
+          <button class="btn btn-primary" id="sg-btn" onclick="scanGroup()">Start Scan</button>
         </div>
 
         <div class="card">
@@ -624,6 +616,22 @@
           </div>
         </div>
 
+      </div>
+
+      <!-- ── Lookup ───────────────────────────────────────────────────── -->
+      <div class="tab" id="tab-lookup">
+        <div class="card">
+          <div class="card-title">Roblox User Lookup</div>
+          <div class="form-row">
+            <div class="fg" style="max-width:260px">
+              <label>Roblox User ID</label>
+              <input type="text" id="lu-id" placeholder="e.g. 123456789"
+                     onkeydown="if(event.key==='Enter')doLookup()" />
+            </div>
+            <button class="btn btn-primary" id="lu-btn" onclick="doLookup()">Look Up</button>
+          </div>
+        </div>
+        <div id="lu-results"></div>
       </div>
 
       <!-- ── API Keys ──────────────────────────────────────────────────── -->
@@ -686,6 +694,7 @@ const TITLES = {
   overview: 'Overview',
   flagged:  'Flagged Players',
   scan:     'Scan',
+  lookup:   'Roblox Lookup',
   keys:     'API Keys',
 };
 
@@ -775,6 +784,7 @@ function loadTab(name) {
   if (name === 'flagged')  { loadFlagged(1); }
   if (name === 'scan')     { loadGroups(); }
   if (name === 'keys')     { loadKeys(); }
+  // lookup loads on demand
 }
 
 function refresh() {
@@ -1037,6 +1047,150 @@ async function deactivateKey(id, name) {
     toast(`Key "${name}" deactivated.`, 'success');
     loadKeys(); loadStats();
   } catch (e) { toast(e.message, 'error'); }
+}
+
+// ─── Lookup ──────────────────────────────────────────────────────────────────
+async function doLookup() {
+  const id  = document.getElementById('lu-id').value.trim();
+  const btn = document.getElementById('lu-btn');
+  const box = document.getElementById('lu-results');
+
+  if (!/^\d+$/.test(id)) { toast('Enter a valid numeric Roblox ID.', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Loading…';
+  box.innerHTML = '<div class="card"><div class="empty">Fetching data from Roblox…</div></div>';
+
+  try {
+    const d = await api(`/admin/lookup/${id}`);
+    renderLookup(d, box);
+  } catch (e) {
+    box.innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Look Up';
+  }
+}
+
+function presenceLabel(t) {
+  return (['Offline','Online','In Game','In Studio'])[t] ?? 'Unknown';
+}
+function presenceColor(t) {
+  return ([null,'var(--green)','var(--accent)','var(--yellow)'])[t] ?? null;
+}
+
+function renderLookup(d, box) {
+  const { user, isFlagged, flagInfo, friends, groups } = d;
+  const pc = presenceColor(user.presenceType ?? 0);
+  const pl = presenceLabel(user.presenceType ?? 0);
+  const flaggedFriends = friends.list.filter(f => f.isFlagged);
+  const watchedGroups  = groups.filter(g => g.isWatched);
+
+  // Sort: flagged / watched first
+  const sortedFriends = [...friends.list].sort((a,b) => b.isFlagged - a.isFlagged);
+  const sortedGroups  = [...groups].sort((a,b) => b.isWatched - a.isWatched);
+
+  const avatar = user.avatarUrl
+    ? `<img src="${esc(user.avatarUrl)}" alt="avatar"
+            style="width:80px;height:80px;border-radius:12px;border:1px solid var(--border);flex-shrink:0" />`
+    : '';
+
+  const descHtml = user.description
+    ? `<div style="margin-top:10px;font-size:12.5px;color:var(--text-2);
+                   background:var(--surface2);border:1px solid var(--border);
+                   border-radius:8px;padding:10px 12px;white-space:pre-wrap;
+                   max-height:80px;overflow-y:auto">${esc(user.description)}</div>`
+    : '';
+
+  const flagBanner = isFlagged
+    ? `<div style="margin-top:10px;padding:10px 12px;background:var(--red-dim);
+                   border:1px solid rgba(255,69,58,.2);border-radius:8px;font-size:12.5px">
+         <span style="color:var(--red);font-weight:600">Flagged:</span>
+         <span style="color:var(--text-2)"> ${esc(flagInfo.reason)}</span>
+       </div>`
+    : '';
+
+  const friendRows = sortedFriends.length === 0
+    ? `<tr><td colspan="3" class="empty">No friends or list is private.</td></tr>`
+    : sortedFriends.map(f => `
+        <tr>
+          <td><code>${esc(f.id)}</code></td>
+          <td>${esc(f.displayName)} <span style="color:var(--muted)">@${esc(f.username)}</span></td>
+          <td>
+            ${f.isFlagged
+              ? `<span class="badge b-failed">Flagged</span>
+                 <span style="color:var(--muted);font-size:11.5px;margin-left:6px">${esc(f.flagReason ?? '')}</span>`
+              : `<span style="color:var(--muted)">Clean</span>`}
+          </td>
+        </tr>`).join('');
+
+  const groupRows = sortedGroups.length === 0
+    ? `<tr><td colspan="4" class="empty">No groups.</td></tr>`
+    : sortedGroups.map(g => `
+        <tr>
+          <td>
+            <div style="display:flex;align-items:center;gap:8px">
+              ${g.isWatched ? '<span class="badge b-failed">Watched</span>' : ''}
+              <span>${esc(g.name)}</span>
+            </div>
+          </td>
+          <td><code>${esc(g.id)}</code></td>
+          <td style="color:var(--muted)">${esc(g.role)}</td>
+          <td style="color:var(--muted)">${g.memberCount != null ? g.memberCount.toLocaleString() : '—'}</td>
+        </tr>`).join('');
+
+  box.innerHTML = `
+    <div class="card">
+      <div style="display:flex;gap:18px;align-items:flex-start">
+        ${avatar}
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+            <span style="font-size:18px;font-weight:700;letter-spacing:-.3px">${esc(user.displayName)}</span>
+            <span style="color:var(--muted);font-size:13px">@${esc(user.username)}</span>
+            ${user.hasVerifiedBadge ? '<span class="badge b-group">✓ Verified</span>' : ''}
+            ${isFlagged ? '<span class="badge b-failed">⚑ Flagged</span>' : ''}
+            ${user.isBanned ? '<span class="badge b-failed">Banned</span>' : ''}
+          </div>
+          <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:4px">
+            <span>ID: <code>${esc(user.id)}</code></span>
+            <span>Joined: ${fmtDate(user.created)}</span>
+            <span style="${pc ? 'color:'+pc : ''}">${pl}</span>
+            ${user.lastLocation ? `<span style="color:var(--muted)">📍 ${esc(user.lastLocation)}</span>` : ''}
+          </div>
+          ${descHtml}
+          ${flagBanner}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title" style="display:flex;align-items:center;gap:10px">
+        Friends
+        <span style="color:var(--muted);font-weight:400;font-size:13px">${friends.total}</span>
+        ${flaggedFriends.length > 0
+          ? `<span class="badge b-failed">${flaggedFriends.length} flagged</span>` : ''}
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Username</th><th>Status</th></tr></thead>
+          <tbody>${friendRows}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title" style="display:flex;align-items:center;gap:10px">
+        Groups
+        <span style="color:var(--muted);font-weight:400;font-size:13px">${groups.length}</span>
+        ${watchedGroups.length > 0
+          ? `<span class="badge b-failed">${watchedGroups.length} watched</span>` : ''}
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>ID</th><th>Role</th><th>Members</th></tr></thead>
+          <tbody>${groupRows}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
 }
 
 // ─── Toast ───────────────────────────────────────────────────────────────────

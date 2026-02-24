@@ -10,9 +10,10 @@ const db                 = require('./database');
 const { startBot }       = require('./services/discordBot');
 const { startScheduler } = require('./services/scheduler');
 
-const checkRouter = require('./routes/check');
-const adminRouter = require('./routes/admin');
-const scanRouter  = require('./routes/scan');
+const checkRouter  = require('./routes/check');
+const adminRouter  = require('./routes/admin');
+const scanRouter   = require('./routes/scan');
+const lookupRouter = require('./routes/lookup');
 
 const app  = express();
 const PORT = parseInt(process.env.PORT) || 3000;
@@ -31,9 +32,10 @@ app.use((req, _res, next) => {
 });
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
-app.use('/api/check', checkRouter);
-app.use('/admin/scan', scanRouter);
-app.use('/admin', adminRouter);
+app.use('/api/check',    checkRouter);
+app.use('/admin/scan',   scanRouter);
+app.use('/admin/lookup', lookupRouter);
+app.use('/admin',        adminRouter);
 
 // ─── Health check ─────────────────────────────────────────────────────────────
 app.get('/health', async (_req, res) => {

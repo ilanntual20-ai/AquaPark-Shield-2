@@ -3,11 +3,10 @@
 const express = require('express');
 const router  = express.Router();
 
-const { requireAdmin }             = require('../middleware/auth');
-const { adminLimiter }             = require('../middleware/rateLimiter');
-const { scanGroup }                = require('../services/robloxScanner');
-const { scanDiscordServer }        = require('../services/discordBot');
-const { rescanAllGroups }          = require('../services/scheduler');
+const { requireAdmin }    = require('../middleware/auth');
+const { adminLimiter }    = require('../middleware/rateLimiter');
+const { scanGroup }       = require('../services/robloxScanner');
+const { rescanAllGroups } = require('../services/scheduler');
 const logger                       = require('../utils/logger');
 
 router.use(adminLimiter, requireAdmin);
@@ -33,29 +32,6 @@ router.post('/group', async (req, res) => {
 
   scanGroup(String(groupId), by).catch((err) =>
     logger.error(`[ScanRoute] Group scan failed: ${groupId}`, { error: err.message })
-  );
-});
-
-// ─── POST /admin/scan/discord ─────────────────────────────────────────────────
-// Join a Discord server via invite, scan members, leave.
-// Body: { "invite": "https://discord.gg/abcdef" }
-router.post('/discord', async (req, res) => {
-  const { invite } = req.body;
-
-  if (!invite || typeof invite !== 'string' || invite.trim() === '') {
-    return res.status(400).json({ error: '"invite" is required (Discord invite URL or code)' });
-  }
-
-  const by = req.apiKey?.name || 'admin';
-
-  res.json({
-    success: true,
-    message: 'Discord server scan started. Check /admin/scans for progress.',
-    invite:  invite.trim(),
-  });
-
-  scanDiscordServer(invite.trim(), by).catch((err) =>
-    logger.error('[ScanRoute] Discord scan failed', { error: err.message })
   );
 });
 

@@ -1,0 +1,137 @@
+'use strict';
+
+const express = require('express');
+const router  = express.Router();
+const axios   = require('axios');
+
+const db               = require('../database');
+const { requireAdmin } = require('../middleware/auth');
+const { adminLimiter } = require('../middleware/rateLimiter');
+const logger           = require('../utils/logger');
+
+router.use(adminLimiter, requireAdmin);
+
+const API = {
+  users:    'https://users.roblox.com',
+  friends:  'https://friends.roblox.com',
+  groups:   'https://groups.roblox.com',
+  thumbs:   'https://thumbnails.roblox.com',
+  presence: 'https://presence.roblox.com',
+};
+
+// Silently swallow errors so one failing endpoint doesn't kill the whole lookup
+async function safe(fn) {
+  try { return await fn(); } catch { return null; }
+}
+
+// GET /admin/lookup/:robloxId
+router.get('/:robloxId', async (req, res, next) => {
+  try {
+    const { robloxId } = req.params;
+    if (!/^\d+$/.test(robloxId)) {
+      return res.status(400).json({ error: 'Invalid Roblox ID — must be numeric' });
+    }
+
+    logger.info(`[Lookup] Fetching data for user ${robloxId}`);
+
+    // Fire all Roblox API calls in parallel
+    const [userRes, friendsRes, groupsRes, thumbRes, presenceRes] = await Promise.all([
+      safe(() => axios.get(`${API.users}/v1/users/${robloxId}`, { timeout: 8_000 })),
+      safe(() => axios.get(`${API.friends}/v1/users/${robloxId}/friends`, { timeout: 8_000 })),
+      safe(() => axios.get(`${API.groups}/v1/users/${robloxId}/groups/roles`, { timeout: 8_000 })),
+      safe(() => axios.get(
+        `${API.thumbs}/v1/users/avatar-headshot?userIds=${robloxId}&size=150x150&format=Png`,
+        { timeout: 8_000 }
+      )),
+      safe(() => axios.post(
+        `${API.presence}/v1/presence/users`,
+        { userIds: [parseInt(robloxId)] },
+        { timeout: 8_000 }
+      )),
+    ]);
+
+    if (!userRes) {
+      return res.status(404).json({ error: `Roblox user ${robloxId} not found` });
+    }
+
+    const user      = userRes.data;
+    const friends   = friendsRes?.data?.data   ?? [];
+    const groups    = groupsRes?.data?.data    ?? [];
+    const avatarUrl = thumbRes?.data?.data?.[0]?.imageUrl   ?? null;
+    const presence  = presenceRes?.data?.userPresences?.[0] ?? null;
+
+    // ── DB checks ────────────────────────────────────────────────────────────
+
+    // Is this user flagged?
+    const flagRecord = await db.getOne(
+      'SELECT roblox_id, roblox_username, reason, source, flagged_at FROM flagged_players WHERE roblox_id = $1',
+      [robloxId]
+    );
+
+    // Which friends are flagged?
+    let flaggedFriendRows = [];
+    if (friends.length > 0) {
+      const ids = friends.map(f => String(f.id));
+      flaggedFriendRows = await db.getAll(
+        'SELECT roblox_id, roblox_username, reason FROM flagged_players WHERE roblox_id = ANY($1::text[])',
+        [ids]
+      );
+    }
+    const flaggedFriendMap = Object.fromEntries(flaggedFriendRows.map(r => [r.roblox_id, r]));
+
+    // Which groups are on the watch list?
+    let watchedGroupIds = new Set();
+    if (groups.length > 0) {
+      const gids = groups.map(g => String(g.group.id));
+      const watched = await db.getAll(
+        'SELECT group_id FROM watched_groups WHERE group_id = ANY($1::text[])',
+        [gids]
+      );
+      watched.forEach(w => watchedGroupIds.add(w.group_id));
+    }
+
+    // ── Build response ───────────────────────────────────────────────────────
+    res.json({
+      user: {
+        id:           String(user.id),
+        username:     user.name,
+        displayName:  user.displayName,
+        description:  user.description || null,
+        created:      user.created,
+        isBanned:     user.isBanned ?? false,
+        hasVerifiedBadge: user.hasVerifiedBadge ?? false,
+        avatarUrl,
+        lastOnline:      presence?.lastOnline      ?? null,
+        presenceType:    presence?.userPresenceType ?? 0,
+        lastLocation:    presence?.lastLocation     ?? null,
+      },
+      isFlagged: !!flagRecord,
+      flagInfo:  flagRecord ?? null,
+      friends: {
+        total:        friends.length,
+        flaggedCount: flaggedFriendRows.length,
+        list: friends.map(f => {
+          const hit = flaggedFriendMap[String(f.id)] ?? null;
+          return {
+            id:          String(f.id),
+            username:    f.name,
+            displayName: f.displayName,
+            isFlagged:   !!hit,
+            flagReason:  hit?.reason ?? null,
+          };
+        }),
+      },
+      groups: groups.map(g => ({
+        id:          String(g.group.id),
+        name:        g.group.name,
+        memberCount: g.group.memberCount ?? null,
+        role:        g.role.name,
+        rank:        g.role.rank,
+        isWatched:   watchedGroupIds.has(String(g.group.id)),
+      })),
+    });
+
+  } catch (err) { next(err); }
+});
+
+module.exports = router;
