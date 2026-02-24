@@ -126,6 +126,9 @@ async function initDB() {
     CREATE INDEX IF NOT EXISTS idx_df_discord_id ON discord_flagged(discord_id);
     CREATE INDEX IF NOT EXISTS idx_ak_key_value  ON api_keys(key_value);
     CREATE INDEX IF NOT EXISTS idx_sl_started_at ON scan_logs(started_at DESC);
+
+    ALTER TABLE watched_groups ADD COLUMN IF NOT EXISTS scan_reason TEXT;
+    ALTER TABLE scan_logs      ADD COLUMN IF NOT EXISTS scan_reason TEXT;
   `);
 
   logger.info('[DB] Schema ready');

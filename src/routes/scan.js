@@ -15,22 +15,24 @@ router.use(adminLimiter, requireAdmin);
 // Start an async scan of a Roblox group.
 // Body: { "groupId": "12345678" }
 router.post('/group', async (req, res) => {
-  const { groupId } = req.body;
+  const { groupId, reason } = req.body;
 
   if (!groupId || !/^\d+$/.test(String(groupId))) {
     return res.status(400).json({ error: 'A valid numeric groupId is required' });
   }
 
-  const by = req.apiKey?.name || 'admin';
+  const by         = req.apiKey?.name || 'admin';
+  const scanReason = typeof reason === 'string' ? reason.trim() : '';
 
   // Acknowledge immediately — scan runs in the background
   res.json({
     success:  true,
     message:  `Scan of Roblox group ${groupId} started. Check /admin/scans for progress.`,
     groupId:  String(groupId),
+    reason:   scanReason || null,
   });
 
-  scanGroup(String(groupId), by).catch((err) =>
+  scanGroup(String(groupId), by, scanReason).catch((err) =>
     logger.error(`[ScanRoute] Group scan failed: ${groupId}`, { error: err.message })
   );
 });

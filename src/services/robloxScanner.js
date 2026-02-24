@@ -71,11 +71,11 @@ async function fetchAllGroupMembers(groupId, onProgress) {
   return members;
 }
 
-async function scanGroup(groupId, flaggedBy = 'system') {
+async function scanGroup(groupId, flaggedBy = 'system', scanReason = '') {
   // Create scan log and get its id via RETURNING
   const { rows: [{ id: scanId }] } = await db.run(
-    "INSERT INTO scan_logs (scan_type, target_id, status) VALUES ('roblox_group', $1, 'running') RETURNING id",
-    [String(groupId)]
+    "INSERT INTO scan_logs (scan_type, target_id, status, scan_reason) VALUES ('roblox_group', $1, 'running', $2) RETURNING id",
+    [String(groupId), scanReason || null]
   );
 
   let groupName = String(groupId);
@@ -104,7 +104,9 @@ async function scanGroup(groupId, flaggedBy = 'system') {
 
     // Bulk upsert inside a transaction
     await db.transaction(async (client) => {
-      const reason = `Member of flagged Roblox group: ${groupName}`;
+      const playerReason = scanReason
+        ? `${scanReason} (Group: ${groupName})`
+        : `Member of flagged Roblox group: ${groupName}`;
       for (const m of members) {
         await client.query(`
           INSERT INTO flagged_players (roblox_id, roblox_username, reason, flagged_by, source)
@@ -115,19 +117,20 @@ async function scanGroup(groupId, flaggedBy = 'system') {
               WHEN flagged_players.source = 'manual' THEN flagged_players.reason
               ELSE EXCLUDED.reason
             END
-        `, [m.userId, m.username, reason, flaggedBy]);
+        `, [m.userId, m.username, playerReason, flaggedBy]);
       }
     });
 
     // Upsert watched_groups record
     await db.run(`
-      INSERT INTO watched_groups (group_id, group_name, last_scanned, member_count, added_by)
-      VALUES ($1, $2, NOW(), $3, $4)
+      INSERT INTO watched_groups (group_id, group_name, last_scanned, member_count, added_by, scan_reason)
+      VALUES ($1, $2, NOW(), $3, $4, $5)
       ON CONFLICT (group_id) DO UPDATE SET
         group_name   = EXCLUDED.group_name,
         last_scanned = EXCLUDED.last_scanned,
-        member_count = EXCLUDED.member_count
-    `, [String(groupId), groupName, members.length, flaggedBy]);
+        member_count = EXCLUDED.member_count,
+        scan_reason  = COALESCE(EXCLUDED.scan_reason, watched_groups.scan_reason)
+    `, [String(groupId), groupName, members.length, flaggedBy, scanReason || null]);
 
     await db.run(`
       UPDATE scan_logs

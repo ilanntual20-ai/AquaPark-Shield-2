@@ -21,7 +21,7 @@ async function rescanAllGroups() {
 
   for (const group of groups) {
     try {
-      await scanGroup(group.group_id, 'scheduler');
+      await scanGroup(group.group_id, 'scheduler', group.scan_reason || '');
     } catch (err) {
       logger.error(`[Scheduler] Rescan failed for group ${group.group_id}`, { error: err.message });
     }

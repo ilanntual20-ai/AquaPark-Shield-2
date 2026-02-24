@@ -640,9 +640,15 @@
 
         <div class="card">
           <div class="card-title">Scan Roblox Group</div>
-          <div class="fg" style="margin-bottom:14px;max-width:300px">
-            <label>Group ID</label>
-            <input type="text" id="sg-id" placeholder="e.g. 12345678" />
+          <div class="form-row" style="margin-bottom:14px">
+            <div class="fg" style="max-width:200px">
+              <label>Group ID</label>
+              <input type="text" id="sg-id" placeholder="e.g. 12345678" />
+            </div>
+            <div class="fg">
+              <label>Reason <span style="color:var(--muted);font-weight:400">(optional)</span></label>
+              <input type="text" id="sg-reason" placeholder="e.g. NSFW/Condo community" />
+            </div>
           </div>
           <button class="btn btn-primary" id="sg-btn" onclick="scanGroup()">Start Scan</button>
         </div>
@@ -686,7 +692,7 @@
             <table>
               <thead>
                 <tr>
-                  <th>Group ID</th><th>Name</th><th>Members</th><th>Last Scanned</th><th>Auto Rescan</th><th></th>
+                  <th>Group ID</th><th>Name</th><th>Reason</th><th>Members</th><th>Last Scanned</th><th>Auto Rescan</th><th></th>
                 </tr>
               </thead>
               <tbody id="groups-body">
@@ -1087,14 +1093,16 @@ async function unflagDiscord(id) {
 
 // ─── Scan ────────────────────────────────────────────────────────────────────
 async function scanGroup() {
-  const id  = document.getElementById('sg-id').value.trim();
-  const btn = document.getElementById('sg-btn');
+  const id     = document.getElementById('sg-id').value.trim();
+  const reason = document.getElementById('sg-reason').value.trim();
+  const btn    = document.getElementById('sg-btn');
   if (!id) { toast('Enter a group ID.', 'error'); return; }
 
   btn.disabled = true; btn.textContent = 'Starting…';
   try {
-    await api('/admin/scan/group', { method: 'POST', body: JSON.stringify({ groupId: id }) });
-    document.getElementById('sg-id').value = '';
+    await api('/admin/scan/group', { method: 'POST', body: JSON.stringify({ groupId: id, reason }) });
+    document.getElementById('sg-id').value     = '';
+    document.getElementById('sg-reason').value = '';
     toast(`Group ${id} scan started! Check Overview for status.`, 'success');
     loadGroups();
   } catch (e) { toast(e.message, 'error'); }
@@ -1135,6 +1143,7 @@ async function loadGroups() {
       <tr>
         <td><code>${esc(g.group_id)}</code></td>
         <td>${esc(g.group_name || '—')}</td>
+        <td style="color:var(--muted)">${esc(g.scan_reason || '—')}</td>
         <td>${g.member_count ?? 0}</td>
         <td style="color:var(--muted);white-space:nowrap">${g.last_scanned ? fmtDate(g.last_scanned) : 'Never'}</td>
         <td>
