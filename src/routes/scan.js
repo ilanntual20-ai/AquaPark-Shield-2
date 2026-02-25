@@ -13,9 +13,9 @@ router.use(adminLimiter, requireAdmin);
 
 // ─── POST /admin/scan/group ───────────────────────────────────────────────────
 // Start an async scan of a Roblox group.
-// Body: { "groupId": "12345678" }
+// Body: { "groupId": "12345678", "reason": "...", "cookie": "..." }
 router.post('/group', async (req, res) => {
-  const { groupId, reason } = req.body;
+  const { groupId, reason, cookie } = req.body;
 
   if (!groupId || !/^\d+$/.test(String(groupId))) {
     return res.status(400).json({ error: 'A valid numeric groupId is required' });
@@ -23,16 +23,18 @@ router.post('/group', async (req, res) => {
 
   const by         = req.apiKey?.name || 'admin';
   const scanReason = typeof reason === 'string' ? reason.trim() : '';
+  const rblxCookie = typeof cookie === 'string' && cookie.trim() ? cookie.trim() : null;
 
   // Acknowledge immediately — scan runs in the background
   res.json({
-    success:  true,
-    message:  `Scan of Roblox group ${groupId} started. Check /admin/scans for progress.`,
-    groupId:  String(groupId),
-    reason:   scanReason || null,
+    success:    true,
+    message:    `Scan of Roblox group ${groupId} started. Check /admin/scans for progress.`,
+    groupId:    String(groupId),
+    reason:     scanReason || null,
+    usingCookie: !!rblxCookie,
   });
 
-  scanGroup(String(groupId), by, scanReason).catch((err) =>
+  scanGroup(String(groupId), by, scanReason, rblxCookie).catch((err) =>
     logger.error(`[ScanRoute] Group scan failed: ${groupId}`, { error: err.message })
   );
 });

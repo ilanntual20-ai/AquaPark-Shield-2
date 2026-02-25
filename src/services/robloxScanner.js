@@ -13,9 +13,13 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function getGroupInfo(groupId) {
+async function getGroupInfo(groupId, cookie = null) {
+  const headers = {};
+  if (cookie) headers.Cookie = `.ROBLOSECURITY=${cookie}`;
+
   const res = await axios.get(`${ROBLOX_GROUPS_API}/v1/groups/${groupId}`, {
     timeout: 10_000,
+    headers,
   });
   return res.data;
 }
@@ -31,9 +35,12 @@ function robloxErrMsg(err) {
   return err.code ? `Network error: ${err.code}` : err.message;
 }
 
-async function fetchAllGroupMembers(groupId, onProgress) {
+async function fetchAllGroupMembers(groupId, onProgress, cookie = null) {
   const members = [];
   let cursor    = '';
+
+  const headers = {};
+  if (cookie) headers.Cookie = `.ROBLOSECURITY=${cookie}`;
 
   do {
     const url = `${ROBLOX_GROUPS_API}/v1/groups/${groupId}/users`
@@ -42,7 +49,7 @@ async function fetchAllGroupMembers(groupId, onProgress) {
 
     let res;
     try {
-      res = await axios.get(url, { timeout: 15_000 });
+      res = await axios.get(url, { timeout: 15_000, headers });
     } catch (err) {
       const status = err.response?.status;
       if (status === 429) {
@@ -71,7 +78,7 @@ async function fetchAllGroupMembers(groupId, onProgress) {
   return members;
 }
 
-async function scanGroup(groupId, flaggedBy = 'system', scanReason = '') {
+async function scanGroup(groupId, flaggedBy = 'system', scanReason = '', cookie = null) {
   // Create scan log and get its id via RETURNING
   const { rows: [{ id: scanId }] } = await db.run(
     "INSERT INTO scan_logs (scan_type, target_id, status, scan_reason) VALUES ('roblox_group', $1, 'running', $2) RETURNING id",
@@ -81,10 +88,10 @@ async function scanGroup(groupId, flaggedBy = 'system', scanReason = '') {
   let groupName = String(groupId);
 
   try {
-    logger.info(`[RobloxScanner] Starting scan of group ${groupId}`);
+    logger.info(`[RobloxScanner] Starting scan of group ${groupId}${cookie ? ' (with cookie)' : ''}`);
 
     try {
-      const info = await getGroupInfo(groupId);
+      const info = await getGroupInfo(groupId, cookie);
       groupName  = info.name;
     } catch (e) {
       const status = e.response?.status;
@@ -98,7 +105,7 @@ async function scanGroup(groupId, flaggedBy = 'system', scanReason = '') {
 
     const members = await fetchAllGroupMembers(groupId, (n) => {
       logger.debug(`[RobloxScanner] ${n} members fetched so far (group ${groupId})`);
-    });
+    }, cookie);
 
     logger.info(`[RobloxScanner] ${members.length} members fetched — writing to DB`);
 
