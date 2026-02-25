@@ -1565,9 +1565,9 @@ async function analyzeGroup() {
       ? `<div style="margin-top:16px">
            <div style="font-size:11px;color:var(--muted);font-weight:600;
                        text-transform:uppercase;letter-spacing:.7px;margin-bottom:8px">
-             Flagged members found (${d.flaggedMembers.length} shown)
+             Flagged members (${d.flaggedMembers.length})
            </div>
-           <div class="tbl-wrap">
+           <div class="tbl-wrap" style="max-height:400px;overflow-y:auto">
              <table>
                <thead><tr><th>ID</th><th>Username</th><th>Reason</th></tr></thead>
                <tbody>

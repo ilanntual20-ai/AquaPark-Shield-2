@@ -115,7 +115,7 @@ router.post('/group-risk', async (req, res, next) => {
       flaggedCount,
       percentage,
       risk,
-      flaggedMembers:  flaggedRows.slice(0, 15),
+      flaggedMembers:  flaggedRows,
     });
   } catch (err) { next(err); }
 });
