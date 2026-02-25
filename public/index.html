@@ -662,6 +662,38 @@
       <!-- ── Scan ──────────────────────────────────────────────────────── -->
       <div class="tab" id="tab-scan">
 
+        <div class="card" style="border-color:var(--accent);background:linear-gradient(135deg,var(--surface) 0%,rgba(10,132,255,.04) 100%)">
+          <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
+            <span>Auto-Discovery</span>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:500">
+              <input type="checkbox" id="disc-enabled" onchange="toggleDiscovery(this.checked)" />
+              <span id="disc-status" style="color:var(--muted)">Disabled</span>
+            </label>
+          </div>
+          <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px">
+            Automatically crawls flagged players' groups and friend networks to discover new targets.
+          </p>
+          <div class="form-row" style="margin-bottom:14px">
+            <div class="fg" style="max-width:120px">
+              <label>Risk Threshold %</label>
+              <input type="text" id="disc-risk" placeholder="25" />
+            </div>
+            <div class="fg" style="max-width:120px">
+              <label>Friend Threshold</label>
+              <input type="text" id="disc-friend" placeholder="3" />
+            </div>
+            <div class="fg" style="max-width:120px">
+              <label>Sample Size</label>
+              <input type="text" id="disc-sample" placeholder="50" />
+            </div>
+            <button class="btn btn-ghost" style="flex-shrink:0" onclick="saveDiscoverySettings()">Save Settings</button>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center">
+            <button class="btn btn-primary" id="disc-run-btn" onclick="runDiscoveryNow()">Run Now</button>
+            <span id="disc-cron" style="font-size:12px;color:var(--muted)"></span>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-title">Scan Roblox Group</div>
           <div class="form-row" style="margin-bottom:14px">
@@ -919,7 +951,7 @@ function nav(tabName, el) {
 function loadTab(name) {
   if (name === 'overview') { loadStats(); loadScans(); }
   if (name === 'flagged')  { loadFlagged(1); loadDiscordFlagged(1); }
-  if (name === 'scan')     { loadGroups(); loadScanLogs(1); }
+  if (name === 'scan')     { loadGroups(); loadScanLogs(1); loadDiscoverySettings(); }
   if (name === 'keys')     { loadKeys(); }
   // lookup loads on demand
 }
@@ -965,8 +997,7 @@ async function loadScans() {
     tbody.innerHTML = d.scans.map(s => {
       const failed  = s.status === 'failed';
       const hasErr  = failed && s.error_message;
-      const typeLabel = s.scan_type === 'roblox_group' ? 'Roblox' : 'Discord';
-      const typeBadge = s.scan_type === 'roblox_group' ? 'b-group' : 'b-discord';
+      const { label: typeLabel, badge: typeBadge } = scanTypeMeta(s.scan_type);
       const duration  = s.completed_at
         ? fmtDuration(s.started_at, s.completed_at)
         : (s.status === 'running' ? 'Running…' : '—');
@@ -1295,6 +1326,72 @@ async function removeGroup(groupId) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+// ─── Auto-Discovery ──────────────────────────────────────────────────────────
+async function loadDiscoverySettings() {
+  try {
+    const d = await api('/admin/discovery/settings');
+    document.getElementById('disc-enabled').checked = d.enabled;
+    document.getElementById('disc-status').textContent = d.enabled ? 'Enabled' : 'Disabled';
+    document.getElementById('disc-status').style.color = d.enabled ? 'var(--green)' : 'var(--muted)';
+    document.getElementById('disc-risk').value   = d.riskThreshold ?? 25;
+    document.getElementById('disc-friend').value = d.friendThreshold ?? 3;
+    document.getElementById('disc-sample').value = d.sampleSize ?? 50;
+    document.getElementById('disc-cron').textContent = `Schedule: ${d.cronExpression || '0 3 * * *'}`;
+  } catch (e) {
+    console.error('Failed to load discovery settings', e);
+  }
+}
+
+async function toggleDiscovery(enabled) {
+  try {
+    await api('/admin/discovery/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
+    });
+    document.getElementById('disc-status').textContent = enabled ? 'Enabled' : 'Disabled';
+    document.getElementById('disc-status').style.color = enabled ? 'var(--green)' : 'var(--muted)';
+    toast(`Auto-discovery ${enabled ? 'enabled' : 'disabled'}.`, 'success');
+  } catch (e) {
+    toast(e.message, 'error');
+    document.getElementById('disc-enabled').checked = !enabled;
+  }
+}
+
+async function saveDiscoverySettings() {
+  const risk   = parseInt(document.getElementById('disc-risk').value) || 25;
+  const friend = parseInt(document.getElementById('disc-friend').value) || 3;
+  const sample = parseInt(document.getElementById('disc-sample').value) || 50;
+
+  try {
+    await api('/admin/discovery/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        riskThreshold:   risk,
+        friendThreshold: friend,
+        sampleSize:      sample,
+      }),
+    });
+    toast('Discovery settings saved.', 'success');
+    loadDiscoverySettings();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function runDiscoveryNow() {
+  const btn = document.getElementById('disc-run-btn');
+  btn.disabled = true;
+  btn.textContent = 'Starting…';
+
+  try {
+    await api('/admin/discovery/run', { method: 'POST' });
+    toast('Discovery run started! Check Scan Logs for progress.', 'success');
+    loadScanLogs(1);
+  } catch (e) { toast(e.message, 'error'); }
+  finally {
+    btn.disabled = false;
+    btn.textContent = 'Run Now';
+  }
+}
+
 // ─── API Keys ─────────────────────────────────────────────────────────────────
 async function loadKeys() {
   const tbody = document.getElementById('keys-body');
@@ -1377,8 +1474,7 @@ async function loadScanLogs(page = 1) {
     tbody.innerHTML = d.scans.map(s => {
       const failed    = s.status === 'failed';
       const hasErr    = failed && s.error_message;
-      const typeLabel = s.scan_type === 'roblox_group' ? 'Roblox' : 'Discord';
-      const typeBadge = s.scan_type === 'roblox_group' ? 'b-group' : 'b-discord';
+      const { label: typeLabel, badge: typeBadge } = scanTypeMeta(s.scan_type);
       const duration  = s.completed_at
         ? fmtDuration(s.started_at, s.completed_at)
         : (s.status === 'running' ? 'Running…' : '—');
@@ -1753,12 +1849,20 @@ function fmtDate(s) {
 function srcBadge(s) {
   if (s === 'roblox_group')   return 'b-group';
   if (s === 'discord_server') return 'b-discord';
+  if (s === 'friend_chain')   return 'b-pending';
   return 'b-manual';
 }
 function srcLabel(s) {
   if (s === 'roblox_group')   return 'Group';
   if (s === 'discord_server') return 'Discord';
+  if (s === 'friend_chain')   return 'Friends';
   return 'Manual';
+}
+function scanTypeMeta(t) {
+  if (t === 'roblox_group')   return { label: 'Roblox',    badge: 'b-group' };
+  if (t === 'discord_server') return { label: 'Discord',   badge: 'b-discord' };
+  if (t === 'auto_discovery') return { label: 'Discovery', badge: 'b-pending' };
+  return { label: t || 'Unknown', badge: 'b-manual' };
 }
 
 // ─── Boot ────────────────────────────────────────────────────────────────────

@@ -129,6 +129,20 @@ async function initDB() {
 
     ALTER TABLE watched_groups ADD COLUMN IF NOT EXISTS scan_reason TEXT;
     ALTER TABLE scan_logs      ADD COLUMN IF NOT EXISTS scan_reason TEXT;
+
+    CREATE TABLE IF NOT EXISTS discovery_settings (
+      id                 SERIAL PRIMARY KEY,
+      key                TEXT UNIQUE NOT NULL,
+      value              TEXT NOT NULL,
+      updated_at         TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    INSERT INTO discovery_settings (key, value) VALUES
+      ('enabled', 'false'),
+      ('risk_threshold', '25'),
+      ('friend_threshold', '3'),
+      ('sample_size', '50')
+    ON CONFLICT (key) DO NOTHING;
   `);
 
   logger.info('[DB] Schema ready');

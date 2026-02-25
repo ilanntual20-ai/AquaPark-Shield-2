@@ -363,4 +363,81 @@ router.get('/scans', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// ─── Auto-Discovery ──────────────────────────────────────────────────────────
+const { runDiscovery, getSettings: getDiscoveryDefaults } = require('../services/autoDiscovery');
+const { runDiscoveryIfEnabled } = require('../services/scheduler');
+
+// GET /admin/discovery/settings
+router.get('/discovery/settings', async (req, res, next) => {
+  try {
+    const rows = await db.getAll('SELECT key, value FROM discovery_settings');
+    const settings = Object.fromEntries(rows.map(r => [r.key, r.value]));
+    const defaults = getDiscoveryDefaults();
+
+    res.json({
+      enabled:         settings.enabled === 'true',
+      riskThreshold:   parseInt(settings.risk_threshold)   || defaults.riskThreshold,
+      friendThreshold: parseInt(settings.friend_threshold) || defaults.friendThreshold,
+      sampleSize:      parseInt(settings.sample_size)      || defaults.sampleSize,
+      cronExpression:  process.env.DISCOVERY_CRON || '0 3 * * *',
+    });
+  } catch (err) { next(err); }
+});
+
+// PATCH /admin/discovery/settings
+router.patch('/discovery/settings', async (req, res, next) => {
+  try {
+    const { enabled, riskThreshold, friendThreshold, sampleSize } = req.body;
+
+    if (enabled !== undefined) {
+      await db.run(
+        "UPDATE discovery_settings SET value = $1, updated_at = NOW() WHERE key = 'enabled'",
+        [String(!!enabled)]
+      );
+    }
+    if (riskThreshold !== undefined) {
+      const val = Math.max(5, Math.min(80, parseInt(riskThreshold) || 25));
+      await db.run(
+        "UPDATE discovery_settings SET value = $1, updated_at = NOW() WHERE key = 'risk_threshold'",
+        [String(val)]
+      );
+    }
+    if (friendThreshold !== undefined) {
+      const val = Math.max(2, Math.min(10, parseInt(friendThreshold) || 3));
+      await db.run(
+        "UPDATE discovery_settings SET value = $1, updated_at = NOW() WHERE key = 'friend_threshold'",
+        [String(val)]
+      );
+    }
+    if (sampleSize !== undefined) {
+      const val = Math.max(10, Math.min(200, parseInt(sampleSize) || 50));
+      await db.run(
+        "UPDATE discovery_settings SET value = $1, updated_at = NOW() WHERE key = 'sample_size'",
+        [String(val)]
+      );
+    }
+
+    logger.info('[Discovery] Settings updated', { by: req.apiKey?.name });
+    res.json({ success: true });
+  } catch (err) { next(err); }
+});
+
+// POST /admin/discovery/run
+// Manually trigger a discovery run
+router.post('/discovery/run', async (req, res, next) => {
+  try {
+    logger.info('[Discovery] Manual run triggered', { by: req.apiKey?.name });
+
+    // Run async so we can respond immediately
+    runDiscovery().catch(err => {
+      logger.error('[Discovery] Manual run failed', { error: err.message });
+    });
+
+    res.json({
+      success: true,
+      message: 'Discovery run started. Check /admin/scans?type=auto_discovery for results.',
+    });
+  } catch (err) { next(err); }
+});
+
 module.exports = router;

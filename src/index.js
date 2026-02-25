@@ -5,9 +5,9 @@ require('dotenv').config();
 const path    = require('path');
 const express = require('express');
 
-const logger             = require('./utils/logger');
-const db                 = require('./database');
-const { startScheduler } = require('./services/scheduler');
+const logger = require('./utils/logger');
+const db     = require('./database');
+const { startScheduler, startDiscoveryScheduler } = require('./services/scheduler');
 
 const checkRouter  = require('./routes/check');
 const adminRouter  = require('./routes/admin');
@@ -75,6 +75,7 @@ async function start() {
     logger.info(`Technified Shield listening on port ${PORT}`);
 
     startScheduler();
+    startDiscoveryScheduler();
   });
 }
 
