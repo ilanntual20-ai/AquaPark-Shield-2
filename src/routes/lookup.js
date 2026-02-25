@@ -25,12 +25,12 @@ async function safe(fn) {
 }
 
 // POST /admin/lookup/group-risk
-// Body: { groupId: string, roleId?: number }
+// Body: { groupId: string, roleId?: number, cookie?: string }
 // Fetches ALL members (or filtered by role), cross-references against flagged_players,
 // and returns a condo-likelihood percentage + risk level.
 router.post('/group-risk', async (req, res, next) => {
   try {
-    const { groupId, roleId } = req.body;
+    const { groupId, roleId, cookie } = req.body;
     if (!groupId || !/^\d+$/.test(String(groupId))) {
       return res.status(400).json({ error: 'A valid numeric groupId is required' });
     }
@@ -38,13 +38,19 @@ router.post('/group-risk', async (req, res, next) => {
     const PAGE_SIZE = 100;
     const DELAY_MS  = 300;
 
+    // Build headers with optional cookie
+    const headers = {};
+    if (cookie && typeof cookie === 'string' && cookie.trim()) {
+      headers.Cookie = `.ROBLOSECURITY=${cookie.trim()}`;
+    }
+
     // Fetch group info
     let groupName = String(groupId);
     let totalMemberCount = null;
     try {
       const infoRes = await axios.get(
         `${API.groups}/v1/groups/${groupId}`,
-        { timeout: 8_000 }
+        { timeout: 8_000, headers }
       );
       groupName        = infoRes.data.name;
       totalMemberCount = infoRes.data.memberCount ?? null;
@@ -58,7 +64,7 @@ router.post('/group-risk', async (req, res, next) => {
     try {
       const rolesRes = await axios.get(
         `${API.groups}/v1/groups/${groupId}/roles`,
-        { timeout: 8_000 }
+        { timeout: 8_000, headers }
       );
       roles = rolesRes.data.roles.map(r => ({ id: r.id, name: r.name, rank: r.rank, memberCount: r.memberCount }));
     } catch (e) {
@@ -74,7 +80,7 @@ router.post('/group-risk', async (req, res, next) => {
                 + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
       let pageRes;
       try {
-        pageRes = await axios.get(url, { timeout: 12_000 });
+        pageRes = await axios.get(url, { timeout: 12_000, headers });
       } catch (e) {
         const s = e.response?.status;
         if (s === 429) {

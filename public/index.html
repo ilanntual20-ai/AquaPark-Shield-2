@@ -801,9 +801,15 @@
               </div>
               <button class="btn btn-primary" id="gr-btn" onclick="analyzeGroup()">Analyze</button>
             </div>
-            <p style="font-size:11.5px;color:var(--muted);margin-top:10px">
-              Scans all members and checks how many are in the flagged list.
-            </p>
+            <div style="margin-top:12px">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+                <input type="checkbox" id="gr-use-cookie" onchange="toggleGrCookie()" />
+                <span>Use Roblox Cookie <span style="color:var(--muted);font-weight:400">(for private groups)</span></span>
+              </label>
+              <div id="gr-cookie-wrap" style="display:none;margin-top:10px">
+                <input type="password" id="gr-cookie" placeholder=".ROBLOSECURITY cookie value" style="max-width:400px" />
+              </div>
+            </div>
           </div>
 
         </div>
@@ -1567,13 +1573,22 @@ async function doLookup() {
   }
 }
 
+function toggleGrCookie() {
+  const checked = document.getElementById('gr-use-cookie').checked;
+  document.getElementById('gr-cookie-wrap').style.display = checked ? 'block' : 'none';
+  if (!checked) document.getElementById('gr-cookie').value = '';
+}
+
 async function analyzeGroup() {
-  const id     = document.getElementById('gr-id').value.trim();
-  const roleId = document.getElementById('gr-role').value;
-  const btn    = document.getElementById('gr-btn');
-  const box    = document.getElementById('gr-results');
+  const id        = document.getElementById('gr-id').value.trim();
+  const roleId    = document.getElementById('gr-role').value;
+  const useCookie = document.getElementById('gr-use-cookie').checked;
+  const cookie    = useCookie ? document.getElementById('gr-cookie').value.trim() : '';
+  const btn       = document.getElementById('gr-btn');
+  const box       = document.getElementById('gr-results');
 
   if (!id) { toast('Enter a group ID.', 'error'); return; }
+  if (useCookie && !cookie) { toast('Enter your Roblox cookie or uncheck the option.', 'error'); return; }
 
   btn.disabled = true; btn.textContent = 'Analyzing…';
   box.innerHTML = `
@@ -1586,6 +1601,7 @@ async function analyzeGroup() {
   try {
     const body = { groupId: id };
     if (roleId) body.roleId = parseInt(roleId);
+    if (cookie) body.cookie = cookie;
 
     const d = await api('/admin/lookup/group-risk', {
       method: 'POST',
