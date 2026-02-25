@@ -22,6 +22,11 @@ const PORT = parseInt(process.env.PORT) || 3000;
 // ─── Static dashboard (served before any API routes) ─────────────────────────
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
+// Serve admin.html for /admin path (before API routes)
+app.get('/admin', (_req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'public', 'admin.html'));
+});
+
 // ─── Global middleware ────────────────────────────────────────────────────────
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
