@@ -8,6 +8,7 @@ const express = require('express');
 const logger = require('./utils/logger');
 const db     = require('./database');
 const { startScheduler, startDiscoveryScheduler } = require('./services/scheduler');
+const { startBot } = require('./services/discordBot');
 
 const checkRouter  = require('./routes/check');
 const adminRouter  = require('./routes/admin');
@@ -76,6 +77,7 @@ async function start() {
 
     startScheduler();
     startDiscoveryScheduler();
+    startBot();
   });
 }
 
