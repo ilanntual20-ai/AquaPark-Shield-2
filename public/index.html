@@ -3,104 +3,91 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Technified Shield - Roblox Game Protection</title>
+  <title>Shield - Roblox Game Protection</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     :root {
-      --bg:          #0e0e10;
-      --surface:     #141416;
-      --surface2:    #1b1b1f;
-      --border:      #28282e;
-      --border-l:    #333339;
-      --accent:      #0A84FF;
-      --accent-dim:  rgba(10,132,255,.10);
-      --accent-glow: rgba(10,132,255,.25);
-      --red:         #FF453A;
-      --green:       #32D74B;
-      --yellow:      #FFD60A;
-      --text:        #eaeaf0;
-      --text-2:      #9898a6;
-      --muted:       #64646e;
+      --bg: #050505;
+      --surface: #0a0a0a;
+      --surface2: #111;
+      --border: #1a1a1a;
+      --border-hover: #2a2a2a;
+      --white: #fff;
+      --gray-100: #f5f5f5;
+      --gray-200: #e5e5e5;
+      --gray-300: #d4d4d4;
+      --gray-400: #a3a3a3;
+      --gray-500: #737373;
+      --gray-600: #525252;
+      --gray-700: #404040;
+      --gray-800: #262626;
+      --gray-900: #171717;
+      --accent: #fff;
+      --red: #ef4444;
+      --green: #22c55e;
     }
 
     body {
       background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+      color: var(--gray-300);
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
       min-height: 100vh;
       line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
     }
 
-    /* Hero Section */
-    .hero {
-      min-height: 100vh;
+    a { color: inherit; text-decoration: none; }
+
+    /* Navigation */
+    .nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: 20px 40px;
       display: flex;
-      flex-direction: column;
+      justify-content: space-between;
       align-items: center;
-      justify-content: center;
-      padding: 40px 20px;
-      text-align: center;
-      position: relative;
-      overflow: hidden;
+      z-index: 100;
+      background: rgba(5,5,5,0.8);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--border);
     }
 
-    .hero::before {
-      content: '';
-      position: absolute;
-      top: -50%;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 800px;
-      height: 800px;
-      background: radial-gradient(circle, var(--accent-glow) 0%, transparent 70%);
-      opacity: 0.4;
-      pointer-events: none;
-    }
-
-    .logo {
-      width: 100px;
-      height: 100px;
-      margin-bottom: 24px;
-      position: relative;
-      z-index: 1;
-    }
-
-    .logo img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
-
-    h1 {
-      font-size: clamp(36px, 6vw, 56px);
-      font-weight: 800;
-      letter-spacing: -1.5px;
-      margin-bottom: 16px;
-      position: relative;
-      z-index: 1;
-    }
-
-    h1 .accent {
-      color: var(--accent);
-    }
-
-    .tagline {
-      font-size: clamp(16px, 2.5vw, 20px);
-      color: var(--text-2);
-      max-width: 550px;
-      margin-bottom: 40px;
-      position: relative;
-      z-index: 1;
-    }
-
-    .cta-buttons {
+    .nav-brand {
       display: flex;
-      gap: 16px;
-      flex-wrap: wrap;
-      justify-content: center;
-      position: relative;
-      z-index: 1;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .nav-brand img {
+      width: 32px;
+      height: 32px;
+    }
+
+    .nav-brand span {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--white);
+      letter-spacing: -0.5px;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 32px;
+      align-items: center;
+    }
+
+    .nav-links a {
+      font-size: 14px;
+      color: var(--gray-400);
+      transition: color 0.2s;
+    }
+
+    .nav-links a:hover {
+      color: var(--white);
     }
 
     .btn {
@@ -108,105 +95,176 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
-      padding: 14px 28px;
-      border-radius: 12px;
-      font-size: 15px;
-      font-weight: 600;
-      text-decoration: none;
-      transition: all 0.2s ease;
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      transition: all 0.2s;
       cursor: pointer;
       border: none;
       font-family: inherit;
     }
 
     .btn-primary {
-      background: var(--accent);
-      color: #fff;
-      box-shadow: 0 4px 20px var(--accent-glow);
+      background: var(--white);
+      color: var(--bg);
     }
 
     .btn-primary:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 30px var(--accent-glow);
+      opacity: 0.9;
+      transform: translateY(-1px);
     }
 
-    .btn-secondary {
-      background: var(--surface);
-      color: var(--text);
-      border: 1px solid var(--border-l);
+    .btn-ghost {
+      background: transparent;
+      color: var(--gray-300);
+      border: 1px solid var(--border);
     }
 
-    .btn-secondary:hover {
+    .btn-ghost:hover {
       background: var(--surface2);
-      border-color: var(--accent);
+      border-color: var(--border-hover);
     }
 
-    .btn-discord {
-      background: #5865F2;
-      color: #fff;
-    }
-
-    .btn-discord:hover {
-      background: #4752C4;
-      transform: translateY(-2px);
-    }
-
-    /* Stats Section */
-    .stats {
+    /* Hero */
+    .hero {
+      min-height: 100vh;
       display: flex;
-      gap: 48px;
-      margin-top: 80px;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 120px 24px 80px;
+      text-align: center;
+      position: relative;
+    }
+
+    .hero::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 600px;
+      height: 600px;
+      background: radial-gradient(circle, rgba(255,255,255,0.03) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 100px;
+      font-size: 13px;
+      color: var(--gray-400);
+      margin-bottom: 32px;
+    }
+
+    .badge-dot {
+      width: 6px;
+      height: 6px;
+      background: var(--green);
+      border-radius: 50%;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    h1 {
+      font-size: clamp(48px, 10vw, 80px);
+      font-weight: 700;
+      color: var(--white);
+      letter-spacing: -3px;
+      line-height: 1;
+      margin-bottom: 24px;
+    }
+
+    .hero-sub {
+      font-size: 18px;
+      color: var(--gray-500);
+      max-width: 500px;
+      margin-bottom: 48px;
+      line-height: 1.7;
+    }
+
+    .hero-buttons {
+      display: flex;
+      gap: 16px;
       flex-wrap: wrap;
       justify-content: center;
-      position: relative;
-      z-index: 1;
     }
 
-    .stat {
+    .hero-buttons .btn {
+      padding: 14px 28px;
+      font-size: 15px;
+    }
+
+    .stats-row {
+      display: flex;
+      gap: 64px;
+      margin-top: 80px;
+      padding-top: 48px;
+      border-top: 1px solid var(--border);
+    }
+
+    .stat-item {
       text-align: center;
     }
 
     .stat-value {
-      font-size: 36px;
-      font-weight: 800;
-      color: var(--accent);
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--white);
       letter-spacing: -1px;
     }
 
     .stat-label {
       font-size: 13px;
-      color: var(--muted);
+      color: var(--gray-600);
+      margin-top: 4px;
       text-transform: uppercase;
       letter-spacing: 1px;
-      margin-top: 4px;
     }
 
-    /* Features Section */
+    /* Features */
     .features {
-      padding: 100px 20px;
-      max-width: 1200px;
+      padding: 120px 24px;
+      max-width: 1100px;
       margin: 0 auto;
     }
 
-    .section-title {
+    .section-label {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--gray-600);
       text-align: center;
-      font-size: 32px;
-      font-weight: 700;
       margin-bottom: 16px;
-      letter-spacing: -0.5px;
     }
 
-    .section-subtitle {
+    .section-title {
+      font-size: 36px;
+      font-weight: 700;
+      color: var(--white);
       text-align: center;
-      color: var(--text-2);
-      max-width: 500px;
-      margin: 0 auto 60px;
+      letter-spacing: -1px;
+      margin-bottom: 64px;
     }
 
     .features-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      grid-template-columns: repeat(2, 1fr);
       gap: 24px;
+    }
+
+    @media (max-width: 768px) {
+      .features-grid { grid-template-columns: 1fr; }
     }
 
     .feature-card {
@@ -214,96 +272,105 @@
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: 32px;
-      transition: all 0.2s ease;
+      transition: border-color 0.2s;
     }
 
     .feature-card:hover {
-      border-color: var(--border-l);
-      transform: translateY(-4px);
+      border-color: var(--border-hover);
     }
 
     .feature-icon {
       width: 48px;
       height: 48px;
-      background: var(--accent-dim);
+      background: var(--surface2);
+      border: 1px solid var(--border);
       border-radius: 12px;
       display: flex;
       align-items: center;
       justify-content: center;
       margin-bottom: 20px;
-      color: var(--accent);
+      color: var(--white);
     }
 
     .feature-icon svg {
-      width: 24px;
-      height: 24px;
+      width: 22px;
+      height: 22px;
+      stroke-width: 1.5;
     }
 
     .feature-title {
       font-size: 18px;
       font-weight: 600;
-      margin-bottom: 10px;
+      color: var(--white);
+      margin-bottom: 8px;
     }
 
     .feature-desc {
-      color: var(--text-2);
       font-size: 14px;
+      color: var(--gray-500);
       line-height: 1.7;
     }
 
-    /* How It Works */
+    /* How it works */
     .how-it-works {
-      padding: 100px 20px;
+      padding: 120px 24px;
       background: var(--surface);
       border-top: 1px solid var(--border);
       border-bottom: 1px solid var(--border);
     }
 
     .steps {
-      max-width: 800px;
+      max-width: 600px;
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      gap: 32px;
+      gap: 0;
     }
 
     .step {
       display: flex;
       gap: 24px;
-      align-items: flex-start;
+      padding: 32px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .step:last-child {
+      border-bottom: none;
     }
 
     .step-num {
       width: 40px;
       height: 40px;
-      background: var(--accent);
-      border-radius: 10px;
+      background: var(--white);
+      color: var(--bg);
+      border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-weight: 700;
-      font-size: 18px;
+      font-weight: 600;
+      font-size: 16px;
       flex-shrink: 0;
     }
 
     .step-content h3 {
-      font-size: 18px;
+      font-size: 16px;
       font-weight: 600;
+      color: var(--white);
       margin-bottom: 6px;
     }
 
     .step-content p {
-      color: var(--text-2);
       font-size: 14px;
+      color: var(--gray-500);
     }
 
     /* Request Form */
     .request-section {
-      padding: 100px 20px;
+      padding: 120px 24px;
     }
 
     .request-card {
-      max-width: 500px;
+      max-width: 480px;
       margin: 0 auto;
       background: var(--surface);
       border: 1px solid var(--border);
@@ -314,35 +381,42 @@
     .request-card h2 {
       font-size: 24px;
       font-weight: 700;
+      color: var(--white);
       margin-bottom: 8px;
       text-align: center;
     }
 
     .request-card .subtitle {
-      color: var(--text-2);
+      color: var(--gray-500);
       text-align: center;
-      margin-bottom: 24px;
+      margin-bottom: 32px;
       font-size: 14px;
     }
 
-    .discord-requirement {
-      background: rgba(88, 101, 242, 0.1);
-      border: 1px solid rgba(88, 101, 242, 0.3);
+    .discord-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
       border-radius: 12px;
       padding: 16px;
       margin-bottom: 24px;
       text-align: center;
     }
 
-    .discord-requirement p {
+    .discord-box p {
       font-size: 13px;
-      color: var(--text-2);
+      color: var(--gray-500);
       margin-bottom: 12px;
     }
 
-    .discord-requirement .btn-discord {
+    .btn-discord {
+      background: #5865F2;
+      color: #fff;
       padding: 10px 20px;
       font-size: 14px;
+    }
+
+    .btn-discord:hover {
+      background: #4752C4;
     }
 
     .form-group {
@@ -352,19 +426,19 @@
     .form-group label {
       display: block;
       font-size: 13px;
-      font-weight: 600;
-      color: var(--text-2);
+      font-weight: 500;
+      color: var(--gray-400);
       margin-bottom: 8px;
     }
 
     .form-group input,
     .form-group textarea {
       width: 100%;
-      background: var(--surface2);
+      background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 12px 16px;
-      color: var(--text);
+      color: var(--white);
       font-size: 14px;
       font-family: inherit;
       outline: none;
@@ -373,12 +447,12 @@
 
     .form-group input:focus,
     .form-group textarea:focus {
-      border-color: var(--accent);
+      border-color: var(--gray-700);
     }
 
     .form-group input::placeholder,
     .form-group textarea::placeholder {
-      color: var(--muted);
+      color: var(--gray-700);
     }
 
     .form-group textarea {
@@ -389,14 +463,40 @@
     .form-group small {
       display: block;
       font-size: 11px;
-      color: var(--muted);
+      color: var(--gray-600);
       margin-top: 6px;
+    }
+
+    .checkbox-group {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+
+    .checkbox-group input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin-top: 1px;
+      accent-color: var(--white);
+      cursor: pointer;
+    }
+
+    .checkbox-group label {
+      font-size: 13px;
+      color: var(--gray-500);
+      cursor: pointer;
+    }
+
+    .checkbox-group a {
+      color: var(--white);
+      text-decoration: underline;
+      text-underline-offset: 2px;
     }
 
     .submit-btn {
       width: 100%;
       padding: 14px;
-      margin-top: 8px;
     }
 
     .submit-btn:disabled {
@@ -407,37 +507,51 @@
     .form-note {
       text-align: center;
       font-size: 12px;
-      color: var(--muted);
+      color: var(--gray-600);
       margin-top: 16px;
     }
 
     /* Footer */
     footer {
-      padding: 40px 20px;
+      padding: 40px 24px;
       text-align: center;
       border-top: 1px solid var(--border);
-      color: var(--muted);
+    }
+
+    .footer-brand {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .footer-brand img {
+      width: 24px;
+      height: 24px;
+      opacity: 0.6;
+    }
+
+    .footer-brand span {
+      font-size: 14px;
+      color: var(--gray-600);
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 24px;
+      justify-content: center;
       font-size: 13px;
     }
 
-    /* Code block */
-    .code-block {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px 24px;
-      font-family: 'SF Mono', 'Fira Code', monospace;
-      font-size: 13px;
-      color: var(--text-2);
-      text-align: left;
-      max-width: 600px;
-      margin: 40px auto 0;
-      overflow-x: auto;
+    .footer-links a {
+      color: var(--gray-600);
+      transition: color 0.2s;
     }
 
-    .code-block .comment { color: var(--muted); }
-    .code-block .keyword { color: var(--accent); }
-    .code-block .string { color: var(--green); }
+    .footer-links a:hover {
+      color: var(--white);
+    }
 
     /* Toast */
     .toast {
@@ -445,88 +559,79 @@
       bottom: 24px;
       right: 24px;
       padding: 14px 24px;
-      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
       font-size: 14px;
-      font-weight: 500;
+      color: var(--white);
       z-index: 1000;
       animation: slideIn 0.3s ease;
     }
 
-    .toast.success {
-      background: #0d2218;
-      border: 1px solid rgba(50,215,75,.25);
-      color: var(--green);
-    }
-
-    .toast.error {
-      background: #250e0e;
-      border: 1px solid rgba(255,69,58,.25);
-      color: var(--red);
-    }
+    .toast.success { border-color: var(--green); }
+    .toast.error { border-color: var(--red); }
 
     @keyframes slideIn {
       from { transform: translateY(20px); opacity: 0; }
       to { transform: translateY(0); opacity: 1; }
     }
 
-    /* Checkbox */
-    .checkbox-group {
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      margin-bottom: 20px;
-    }
-
-    .checkbox-group input[type="checkbox"] {
-      width: 18px;
-      height: 18px;
-      margin-top: 2px;
-      accent-color: var(--accent);
-      cursor: pointer;
-    }
-
-    .checkbox-group label {
-      font-size: 13px;
-      color: var(--text-2);
-      cursor: pointer;
-    }
-
-    .checkbox-group a {
-      color: var(--accent);
-      text-decoration: none;
-    }
-
-    .checkbox-group a:hover {
-      text-decoration: underline;
+    /* Mobile */
+    @media (max-width: 640px) {
+      .nav { padding: 16px 20px; }
+      .nav-links { gap: 16px; }
+      .hero { padding: 100px 20px 60px; }
+      .stats-row { gap: 32px; flex-wrap: wrap; justify-content: center; }
+      .features, .how-it-works, .request-section { padding: 80px 20px; }
+      .request-card { padding: 24px; }
     }
   </style>
 </head>
 <body>
 
+  <!-- Navigation -->
+  <nav class="nav">
+    <div class="nav-brand">
+      <img src="/logo.png" alt="Shield" />
+      <span>Shield</span>
+    </div>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#request" class="btn btn-primary">Get Access</a>
+    </div>
+  </nav>
+
   <!-- Hero -->
   <section class="hero">
-    <div class="logo">
-      <img src="/logo.png" alt="Technified Shield" />
+    <div class="badge">
+      <span class="badge-dot"></span>
+      Protecting games in real-time
     </div>
-    <h1>Technified <span class="accent">Shield</span></h1>
-    <p class="tagline">
+    <h1>Shield</h1>
+    <p class="hero-sub">
       Protect your Roblox game from NSFW and condo players with real-time verification.
     </p>
-    <div class="cta-buttons">
-      <a href="#request" class="btn btn-primary">Request API Key</a>
-      <a href="#features" class="btn btn-secondary">Learn More</a>
+    <div class="hero-buttons">
+      <a href="#request" class="btn btn-primary">Request Access</a>
+      <a href="https://discord.gg/a7x24snWzj" target="_blank" class="btn btn-ghost">
+        <svg width="18" height="14" viewBox="0 0 71 55" fill="currentColor">
+          <path d="M60.1 4.9A58.5 58.5 0 0045.4.5a.2.2 0 00-.2.1 40.8 40.8 0 00-1.8 3.7 54 54 0 00-16.2 0A37.4 37.4 0 0025.4.6a.2.2 0 00-.2-.1 58.4 58.4 0 00-14.7 4.4.2.2 0 00-.1.1C1.5 18.7-.9 32 .3 45.2v.1a59 59 0 0018 9.1.2.2 0 00.2-.1 42.1 42.1 0 003.6-5.9.2.2 0 00-.1-.3 38.8 38.8 0 01-5.5-2.6.2.2 0 010-.4l1.1-.9a.2.2 0 01.2 0 42 42 0 0036 0 .2.2 0 01.2 0l1.1.9a.2.2 0 010 .3 36.4 36.4 0 01-5.5 2.7.2.2 0 00-.1.3 47.3 47.3 0 003.6 5.9.2.2 0 00.3 0 58.8 58.8 0 0018-9v-.2c1.4-14.8-2.3-27.6-10-39a.2.2 0 00-.1 0zM23.7 37.3c-3.4 0-6.2-3.1-6.2-7s2.7-7 6.2-7 6.3 3.2 6.2 7-2.7 7-6.2 7zm23 0c-3.5 0-6.3-3.1-6.3-7s2.8-7 6.3-7 6.2 3.2 6.2 7-2.8 7-6.2 7z"/>
+        </svg>
+        Join Discord
+      </a>
     </div>
 
-    <div class="stats" id="stats">
-      <div class="stat">
+    <div class="stats-row">
+      <div class="stat-item">
         <div class="stat-value" id="stat-players">-</div>
         <div class="stat-label">Players Flagged</div>
       </div>
-      <div class="stat">
+      <div class="stat-item">
         <div class="stat-value" id="stat-groups">-</div>
         <div class="stat-label">Groups Monitored</div>
       </div>
-      <div class="stat">
+      <div class="stat-item">
         <div class="stat-value" id="stat-games">-</div>
         <div class="stat-label">Games Protected</div>
       </div>
@@ -535,52 +640,50 @@
 
   <!-- Features -->
   <section class="features" id="features">
-    <h2 class="section-title">What is Shield?</h2>
-    <p class="section-subtitle">
-      A protection system for Roblox developers, managed by our team.
-    </p>
+    <div class="section-label">Features</div>
+    <h2 class="section-title">Built for protection</h2>
 
     <div class="features-grid">
       <div class="feature-card">
         <div class="feature-icon">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
           </svg>
         </div>
         <h3 class="feature-title">Real-time Checks</h3>
         <p class="feature-desc">
-          Every player is verified instantly when joining. Flagged players are automatically kicked.
+          Every player is verified instantly when joining. Flagged players are automatically kicked before they can cause harm.
         </p>
       </div>
 
       <div class="feature-card">
         <div class="feature-icon">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
           </svg>
         </div>
         <h3 class="feature-title">Admin Managed</h3>
         <p class="feature-desc">
-          Our team maintains the database and flags known NSFW/condo players and groups.
+          Our team maintains the database and flags known NSFW/condo players and groups. You don't have to do anything.
         </p>
       </div>
 
       <div class="feature-card">
         <div class="feature-icon">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="16 18 22 12 16 6"></polyline>
             <polyline points="8 6 2 12 8 18"></polyline>
           </svg>
         </div>
         <h3 class="feature-title">Easy Integration</h3>
         <p class="feature-desc">
-          You get an API key and add a simple script to your game. Done.
+          Get an API key and add a simple script to your game. Integration takes less than a minute.
         </p>
       </div>
 
       <div class="feature-card">
         <div class="feature-icon">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
             <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
             <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
             <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
@@ -588,25 +691,23 @@
         </div>
         <h3 class="feature-title">Shared Database</h3>
         <p class="feature-desc">
-          All Shield users benefit from the same database. One flag protects everyone.
+          All Shield users benefit from the same database. One flag protects every game using Shield.
         </p>
       </div>
     </div>
   </section>
 
   <!-- How It Works -->
-  <section class="how-it-works">
-    <h2 class="section-title">How It Works</h2>
-    <p class="section-subtitle">
-      Ready to use in minutes.
-    </p>
+  <section class="how-it-works" id="how">
+    <div class="section-label">Process</div>
+    <h2 class="section-title">How it works</h2>
 
     <div class="steps">
       <div class="step">
         <div class="step-num">1</div>
         <div class="step-content">
-          <h3>Request an API Key</h3>
-          <p>Fill out the form below. We'll review your request and send you your key via Discord DM.</p>
+          <h3>Request Access</h3>
+          <p>Fill out the form below. We'll review your request and send you your API key via Discord.</p>
         </div>
       </div>
 
@@ -614,52 +715,46 @@
         <div class="step-num">2</div>
         <div class="step-content">
           <h3>Add the Script</h3>
-          <p>Add our ModuleScript to your game and configure your API key.</p>
+          <p>Get the script template from our Discord server and add it to your game with your API key.</p>
         </div>
       </div>
 
       <div class="step">
         <div class="step-num">3</div>
         <div class="step-content">
-          <h3>Protected</h3>
-          <p>From now on, all joining players are automatically checked against our database.</p>
+          <h3>You're Protected</h3>
+          <p>All players joining your game are now automatically checked against our database.</p>
         </div>
       </div>
-    </div>
-
-    <div class="code-block">
-      <span class="comment">-- ServerScriptService/TechnifiedShield.lua</span><br>
-      <span class="keyword">local</span> Shield = <span class="keyword">require</span>(game.ServerScriptService.TechnifiedShieldClient)<br>
-      Shield.init(<span class="string">"ts_your_api_key"</span>)
     </div>
   </section>
 
   <!-- Request Form -->
   <section class="request-section" id="request">
     <div class="request-card">
-      <h2>Request API Key</h2>
-      <p class="subtitle">Fill out the form and we'll get back to you.</p>
+      <h2>Request Access</h2>
+      <p class="subtitle">Get your API key to start protecting your game.</p>
 
-      <div class="discord-requirement">
-        <p>You must join our Discord server so we can update you on your request status.</p>
+      <div class="discord-box">
+        <p>Join our Discord to receive updates on your request.</p>
         <a href="https://discord.gg/a7x24snWzj" target="_blank" class="btn btn-discord">
-          <svg width="20" height="15" viewBox="0 0 71 55" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+          <svg width="18" height="14" viewBox="0 0 71 55" fill="currentColor" style="margin-right:6px">
             <path d="M60.1 4.9A58.5 58.5 0 0045.4.5a.2.2 0 00-.2.1 40.8 40.8 0 00-1.8 3.7 54 54 0 00-16.2 0A37.4 37.4 0 0025.4.6a.2.2 0 00-.2-.1 58.4 58.4 0 00-14.7 4.4.2.2 0 00-.1.1C1.5 18.7-.9 32 .3 45.2v.1a59 59 0 0018 9.1.2.2 0 00.2-.1 42.1 42.1 0 003.6-5.9.2.2 0 00-.1-.3 38.8 38.8 0 01-5.5-2.6.2.2 0 010-.4l1.1-.9a.2.2 0 01.2 0 42 42 0 0036 0 .2.2 0 01.2 0l1.1.9a.2.2 0 010 .3 36.4 36.4 0 01-5.5 2.7.2.2 0 00-.1.3 47.3 47.3 0 003.6 5.9.2.2 0 00.3 0 58.8 58.8 0 0018-9v-.2c1.4-14.8-2.3-27.6-10-39a.2.2 0 00-.1 0zM23.7 37.3c-3.4 0-6.2-3.1-6.2-7s2.7-7 6.2-7 6.3 3.2 6.2 7-2.7 7-6.2 7zm23 0c-3.5 0-6.3-3.1-6.3-7s2.8-7 6.3-7 6.2 3.2 6.2 7-2.8 7-6.2 7z"/>
           </svg>
-          Join Technified Discord
+          Join Discord
         </a>
       </div>
 
       <form id="request-form">
         <div class="form-group">
           <label>Discord User ID</label>
-          <input type="text" id="discord-id" placeholder="e.g. 123456789012345678" required />
-          <small>Right-click your profile &gt; Copy User ID (enable Developer Mode in settings)</small>
+          <input type="text" id="discord-id" placeholder="123456789012345678" required />
+          <small>Right-click your profile > Copy User ID</small>
         </div>
 
         <div class="form-group">
           <label>Discord Username</label>
-          <input type="text" id="discord-username" placeholder="e.g. username" required />
+          <input type="text" id="discord-username" placeholder="username" required />
         </div>
 
         <div class="form-group">
@@ -668,14 +763,13 @@
         </div>
 
         <div class="form-group">
-          <label>Game (Name or Link)</label>
-          <input type="text" id="game" placeholder="e.g. roblox.com/games/123456" required />
+          <label>Game</label>
+          <input type="text" id="game" placeholder="Game name or link" required />
         </div>
 
         <div class="form-group">
-          <label>Roblox Group ID (optional)</label>
-          <input type="text" id="group-id" placeholder="e.g. 12345678" />
-          <small>If your game belongs to a group, enter the group ID</small>
+          <label>Roblox Group ID <span style="color:var(--gray-600)">(optional)</span></label>
+          <input type="text" id="group-id" placeholder="12345678" />
         </div>
 
         <div class="form-group">
@@ -686,24 +780,30 @@
         <div class="checkbox-group">
           <input type="checkbox" id="joined-discord" required />
           <label for="joined-discord">
-            I have joined the <a href="https://discord.gg/a7x24snWzj" target="_blank">Technified Discord server</a>
+            I have joined the <a href="https://discord.gg/a7x24snWzj" target="_blank">Discord server</a>
           </label>
         </div>
 
         <button type="submit" class="btn btn-primary submit-btn">Submit Request</button>
       </form>
 
-      <p class="form-note">We typically respond within 24 hours via Discord DM.</p>
+      <p class="form-note">We typically respond within 24 hours.</p>
     </div>
   </section>
 
   <!-- Footer -->
   <footer>
-    <p>Technified Shield &copy; 2024</p>
+    <div class="footer-brand">
+      <img src="/logo.png" alt="Shield" />
+      <span>Shield by <a href="https://technified.xyz" target="_blank" style="color:var(--gray-400);text-decoration:underline">Technified</a></span>
+    </div>
+    <div class="footer-links">
+      <a href="https://discord.gg/a7x24snWzj" target="_blank">Discord</a>
+      <a href="https://technified.xyz" target="_blank">Technified</a>
+    </div>
   </footer>
 
   <script>
-    // Load live stats
     async function loadStats() {
       try {
         const res = await fetch('/health');
@@ -722,7 +822,6 @@
 
     loadStats();
 
-    // Form submission
     document.getElementById('request-form').addEventListener('submit', async (e) => {
       e.preventDefault();
 
@@ -749,7 +848,7 @@
         const result = await res.json();
 
         if (res.ok) {
-          showToast('Request submitted! We will DM you on Discord with updates.', 'success');
+          showToast('Request submitted! We will contact you on Discord.', 'success');
           document.getElementById('request-form').reset();
         } else {
           showToast(result.error || 'Failed to submit request', 'error');
