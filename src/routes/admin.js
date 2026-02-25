@@ -511,8 +511,7 @@ router.post('/requests/:id/approve', async (req, res, next) => {
       `Your API key request for "${request.game}" has been approved!\n\n` +
       `**Your API Key:**\n\`\`\`${key}\`\`\`\n` +
       `**Important:** Save this key securely. It cannot be recovered.\n\n` +
-      `Add this to your game's ServerScriptService:\n` +
-      `\`\`\`lua\nlocal Shield = require(game.ServerScriptService.TechnifiedShieldClient)\nShield.init("${key}")\n\`\`\`\n\n` +
+      `You can get the script template in our support server: https://discord.gg/a7x24snWzj\n\n` +
       `Welcome to Shield!`
     );
 
