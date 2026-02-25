@@ -433,4 +433,144 @@ router.post('/discovery/run', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// ─── API Key Requests ────────────────────────────────────────────────────────
+const { sendDM } = require('../services/discordBot');
+
+// GET /admin/requests
+router.get('/requests', async (req, res, next) => {
+  try {
+    const { status } = req.query;
+    let query = 'SELECT * FROM api_requests';
+    const params = [];
+
+    if (status) {
+      params.push(status);
+      query += ` WHERE status = $1`;
+    }
+
+    query += ' ORDER BY created_at DESC';
+    const requests = await db.getAll(query, params);
+    res.json({ requests });
+  } catch (err) { next(err); }
+});
+
+// GET /admin/requests/stats
+router.get('/requests/stats', async (req, res, next) => {
+  try {
+    const [pending, approved, rejected] = await Promise.all([
+      db.getOne("SELECT COUNT(*) AS n FROM api_requests WHERE status = 'pending'"),
+      db.getOne("SELECT COUNT(*) AS n FROM api_requests WHERE status = 'approved'"),
+      db.getOne("SELECT COUNT(*) AS n FROM api_requests WHERE status = 'rejected'"),
+    ]);
+
+    res.json({
+      pending:  parseInt(pending.n),
+      approved: parseInt(approved.n),
+      rejected: parseInt(rejected.n),
+    });
+  } catch (err) { next(err); }
+});
+
+// POST /admin/requests/:id/approve
+router.post('/requests/:id/approve', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const by = req.apiKey?.name || 'admin';
+
+    // Get the request
+    const request = await db.getOne('SELECT * FROM api_requests WHERE id = $1', [id]);
+    if (!request) {
+      return res.status(404).json({ error: 'Request not found' });
+    }
+    if (request.status !== 'pending') {
+      return res.status(400).json({ error: 'Request has already been processed' });
+    }
+
+    // Generate API key
+    const key = `ts_${uuidv4().replace(/-/g, '')}`;
+
+    // Create API key
+    await db.run(
+      `INSERT INTO api_keys (key_value, name, owner, is_admin, discord_id, roblox_group_id)
+       VALUES ($1, $2, $3, FALSE, $4, $5)`,
+      [key, request.game, request.roblox_username, request.discord_id, request.group_id]
+    );
+
+    // Update request status
+    await db.run(
+      `UPDATE api_requests SET status = 'approved', reviewed_at = NOW(), reviewed_by = $1 WHERE id = $2`,
+      [by, id]
+    );
+
+    logger.info(`[Requests] Request #${id} approved for ${request.discord_username}`, { by });
+
+    // Send DM to user
+    const dmSent = await sendDM(
+      request.discord_id,
+      `**Technified Shield - Request Approved**\n\n` +
+      `Your API key request for "${request.game}" has been approved!\n\n` +
+      `**Your API Key:**\n\`\`\`${key}\`\`\`\n` +
+      `**Important:** Save this key securely. It cannot be recovered.\n\n` +
+      `Add this to your game's ServerScriptService:\n` +
+      `\`\`\`lua\nlocal Shield = require(game.ServerScriptService.TechnifiedShieldClient)\nShield.init("${key}")\n\`\`\`\n\n` +
+      `Welcome to Shield!`
+    );
+
+    res.json({
+      success: true,
+      key,
+      dmSent,
+      message: dmSent ? 'Request approved and API key sent via DM' : 'Request approved but could not send DM - provide key manually',
+    });
+  } catch (err) { next(err); }
+});
+
+// POST /admin/requests/:id/reject
+router.post('/requests/:id/reject', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { reason } = req.body;
+    const by = req.apiKey?.name || 'admin';
+
+    // Get the request
+    const request = await db.getOne('SELECT * FROM api_requests WHERE id = $1', [id]);
+    if (!request) {
+      return res.status(404).json({ error: 'Request not found' });
+    }
+    if (request.status !== 'pending') {
+      return res.status(400).json({ error: 'Request has already been processed' });
+    }
+
+    // Update request status
+    await db.run(
+      `UPDATE api_requests SET status = 'rejected', reviewed_at = NOW(), reviewed_by = $1, response_message = $2 WHERE id = $3`,
+      [by, reason || null, id]
+    );
+
+    logger.info(`[Requests] Request #${id} rejected for ${request.discord_username}`, { by, reason });
+
+    // Send DM to user
+    const rejectMessage = reason
+      ? `**Technified Shield - Request Rejected**\n\nYour API key request for "${request.game}" has been rejected.\n\n**Reason:** ${reason}\n\nIf you believe this was a mistake, you can submit a new request.`
+      : `**Technified Shield - Request Rejected**\n\nYour API key request for "${request.game}" has been rejected.\n\nIf you believe this was a mistake, you can submit a new request.`;
+
+    const dmSent = await sendDM(request.discord_id, rejectMessage);
+
+    res.json({
+      success: true,
+      dmSent,
+      message: dmSent ? 'Request rejected and user notified via DM' : 'Request rejected but could not send DM',
+    });
+  } catch (err) { next(err); }
+});
+
+// DELETE /admin/requests/:id
+router.delete('/requests/:id', async (req, res, next) => {
+  try {
+    const result = await db.run('DELETE FROM api_requests WHERE id = $1', [req.params.id]);
+    if (result.rowCount === 0) return res.status(404).json({ error: 'Request not found' });
+    res.json({ success: true });
+  } catch (err) { next(err); }
+});
+
 module.exports = router;

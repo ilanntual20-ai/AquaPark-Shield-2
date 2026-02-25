@@ -10,10 +10,11 @@ const db     = require('./database');
 const { startScheduler, startDiscoveryScheduler } = require('./services/scheduler');
 const { startBot } = require('./services/discordBot');
 
-const checkRouter  = require('./routes/check');
-const adminRouter  = require('./routes/admin');
-const scanRouter   = require('./routes/scan');
-const lookupRouter = require('./routes/lookup');
+const checkRouter    = require('./routes/check');
+const adminRouter    = require('./routes/admin');
+const scanRouter     = require('./routes/scan');
+const lookupRouter   = require('./routes/lookup');
+const requestsRouter = require('./routes/requests');
 
 const app  = express();
 const PORT = parseInt(process.env.PORT) || 3000;
@@ -33,6 +34,7 @@ app.use((req, _res, next) => {
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
 app.use('/api/check',    checkRouter);
+app.use('/api/requests', requestsRouter);
 app.use('/admin/scan',   scanRouter);
 app.use('/admin/lookup', lookupRouter);
 app.use('/admin',        adminRouter);
@@ -40,11 +42,17 @@ app.use('/admin',        adminRouter);
 // ─── Health check ─────────────────────────────────────────────────────────────
 app.get('/health', async (_req, res) => {
   try {
-    const row = await db.getOne('SELECT COUNT(*) AS n FROM flagged_players');
+    const [players, groups, keys] = await Promise.all([
+      db.getOne('SELECT COUNT(*) AS n FROM flagged_players'),
+      db.getOne('SELECT COUNT(*) AS n FROM watched_groups'),
+      db.getOne('SELECT COUNT(*) AS n FROM api_keys WHERE is_active = TRUE'),
+    ]);
     res.json({
       status:         'ok',
       version:        '1.0.0',
-      flaggedPlayers: parseInt(row?.n ?? 0),
+      flaggedPlayers: parseInt(players?.n ?? 0),
+      watchedGroups:  parseInt(groups?.n ?? 0),
+      apiKeys:        parseInt(keys?.n ?? 0),
       uptime:         Math.floor(process.uptime()),
     });
   } catch (err) {

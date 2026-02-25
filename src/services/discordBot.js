@@ -14,7 +14,7 @@ async function startBot() {
   }
 
   client = new Client({
-    intents: [GatewayIntentBits.Guilds],
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.DirectMessages],
   });
 
   client.once('ready', () => {
@@ -48,4 +48,36 @@ function stopBot() {
   }
 }
 
-module.exports = { startBot, stopBot };
+/**
+ * Send a direct message to a Discord user
+ * @param {string} userId - Discord user ID
+ * @param {string} message - Message content
+ * @returns {Promise<boolean>} - Whether the DM was sent successfully
+ */
+async function sendDM(userId, message) {
+  if (!client) {
+    logger.warn('[DiscordBot] Cannot send DM — bot not initialized');
+    return false;
+  }
+
+  try {
+    const user = await client.users.fetch(userId);
+    await user.send(message);
+    logger.info(`[DiscordBot] DM sent to ${user.tag} (${userId})`);
+    return true;
+  } catch (err) {
+    // Common errors: user has DMs disabled, not in shared server, invalid user ID
+    logger.warn(`[DiscordBot] Failed to send DM to ${userId}`, { error: err.message });
+    return false;
+  }
+}
+
+/**
+ * Check if the bot is connected and ready
+ * @returns {boolean}
+ */
+function isReady() {
+  return client?.isReady() ?? false;
+}
+
+module.exports = { startBot, stopBot, sendDM, isReady };

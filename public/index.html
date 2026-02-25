@@ -18,6 +18,7 @@
       --accent-glow: rgba(10,132,255,.25);
       --red:         #FF453A;
       --green:       #32D74B;
+      --yellow:      #FFD60A;
       --text:        #eaeaf0;
       --text-2:      #9898a6;
       --muted:       #64646e;
@@ -138,6 +139,16 @@
     .btn-secondary:hover {
       background: var(--surface2);
       border-color: var(--accent);
+    }
+
+    .btn-discord {
+      background: #5865F2;
+      color: #fff;
+    }
+
+    .btn-discord:hover {
+      background: #4752C4;
+      transform: translateY(-2px);
     }
 
     /* Stats Section */
@@ -305,7 +316,27 @@
     .request-card .subtitle {
       color: var(--text-2);
       text-align: center;
-      margin-bottom: 32px;
+      margin-bottom: 24px;
+      font-size: 14px;
+    }
+
+    .discord-requirement {
+      background: rgba(88, 101, 242, 0.1);
+      border: 1px solid rgba(88, 101, 242, 0.3);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 24px;
+      text-align: center;
+    }
+
+    .discord-requirement p {
+      font-size: 13px;
+      color: var(--text-2);
+      margin-bottom: 12px;
+    }
+
+    .discord-requirement .btn-discord {
+      padding: 10px 20px;
       font-size: 14px;
     }
 
@@ -350,10 +381,22 @@
       min-height: 100px;
     }
 
+    .form-group small {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
     .submit-btn {
       width: 100%;
       padding: 14px;
       margin-top: 8px;
+    }
+
+    .submit-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
     }
 
     .form-note {
@@ -420,6 +463,37 @@
       from { transform: translateY(20px); opacity: 0; }
       to { transform: translateY(0); opacity: 1; }
     }
+
+    /* Checkbox */
+    .checkbox-group {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .checkbox-group input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin-top: 2px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .checkbox-group label {
+      font-size: 13px;
+      color: var(--text-2);
+      cursor: pointer;
+    }
+
+    .checkbox-group a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .checkbox-group a:hover {
+      text-decoration: underline;
+    }
   </style>
 </head>
 <body>
@@ -431,66 +505,66 @@
     </div>
     <h1>Technified <span class="accent">Shield</span></h1>
     <p class="tagline">
-      Schütze dein Roblox-Spiel vor NSFW- und Condo-Spielern mit Echtzeit-Überprüfung.
+      Protect your Roblox game from NSFW and condo players with real-time verification.
     </p>
     <div class="cta-buttons">
-      <a href="#request" class="btn btn-primary">API Key anfragen</a>
-      <a href="#features" class="btn btn-secondary">Mehr erfahren</a>
+      <a href="#request" class="btn btn-primary">Request API Key</a>
+      <a href="#features" class="btn btn-secondary">Learn More</a>
     </div>
 
     <div class="stats" id="stats">
       <div class="stat">
-        <div class="stat-value" id="stat-players">—</div>
-        <div class="stat-label">Spieler geflaggt</div>
+        <div class="stat-value" id="stat-players">-</div>
+        <div class="stat-label">Players Flagged</div>
       </div>
       <div class="stat">
-        <div class="stat-value" id="stat-groups">—</div>
-        <div class="stat-label">Gruppen überwacht</div>
+        <div class="stat-value" id="stat-groups">-</div>
+        <div class="stat-label">Groups Monitored</div>
       </div>
       <div class="stat">
-        <div class="stat-value" id="stat-games">—</div>
-        <div class="stat-label">Spiele geschützt</div>
+        <div class="stat-value" id="stat-games">-</div>
+        <div class="stat-label">Games Protected</div>
       </div>
     </div>
   </section>
 
   <!-- Features -->
   <section class="features" id="features">
-    <h2 class="section-title">Was ist Shield?</h2>
+    <h2 class="section-title">What is Shield?</h2>
     <p class="section-subtitle">
-      Ein Schutzsystem für Roblox-Entwickler, das von unserem Team verwaltet wird.
+      A protection system for Roblox developers, managed by our team.
     </p>
 
     <div class="features-grid">
       <div class="feature-card">
-        <div class="feature-icon">⚡</div>
-        <h3 class="feature-title">Echtzeit-Checks</h3>
+        <div class="feature-icon">&#9889;</div>
+        <h3 class="feature-title">Real-time Checks</h3>
         <p class="feature-desc">
-          Jeder Spieler wird beim Beitreten sofort überprüft. Geflaggte Spieler werden automatisch gekickt.
+          Every player is verified instantly when joining. Flagged players are automatically kicked.
         </p>
       </div>
 
       <div class="feature-card">
-        <div class="feature-icon">🛡️</div>
-        <h3 class="feature-title">Von Admins verwaltet</h3>
+        <div class="feature-icon">&#128737;</div>
+        <h3 class="feature-title">Admin Managed</h3>
         <p class="feature-desc">
-          Unser Team pflegt die Datenbank und flaggt bekannte NSFW/Condo-Spieler und Gruppen.
+          Our team maintains the database and flags known NSFW/condo players and groups.
         </p>
       </div>
 
       <div class="feature-card">
-        <div class="feature-icon">🔑</div>
-        <h3 class="feature-title">Einfache Integration</h3>
+        <div class="feature-icon">&#128273;</div>
+        <h3 class="feature-title">Easy Integration</h3>
         <p class="feature-desc">
-          Du bekommst einen API-Key und fügst ein simples Script in dein Spiel ein. Fertig.
+          You get an API key and add a simple script to your game. Done.
         </p>
       </div>
 
       <div class="feature-card">
-        <div class="feature-icon">🌐</div>
-        <h3 class="feature-title">Geteilte Datenbank</h3>
+        <div class="feature-icon">&#127760;</div>
+        <h3 class="feature-title">Shared Database</h3>
         <p class="feature-desc">
-          Alle Shield-Nutzer profitieren von der gleichen Datenbank. Ein Flag schützt alle.
+          All Shield users benefit from the same database. One flag protects everyone.
         </p>
       </div>
     </div>
@@ -498,33 +572,33 @@
 
   <!-- How It Works -->
   <section class="how-it-works">
-    <h2 class="section-title">So funktioniert's</h2>
+    <h2 class="section-title">How It Works</h2>
     <p class="section-subtitle">
-      In wenigen Minuten einsatzbereit.
+      Ready to use in minutes.
     </p>
 
     <div class="steps">
       <div class="step">
         <div class="step-num">1</div>
         <div class="step-content">
-          <h3>API Key anfragen</h3>
-          <p>Fülle das Formular unten aus. Wir prüfen deine Anfrage und senden dir deinen Key.</p>
+          <h3>Request an API Key</h3>
+          <p>Fill out the form below. We'll review your request and send you your key via Discord DM.</p>
         </div>
       </div>
 
       <div class="step">
         <div class="step-num">2</div>
         <div class="step-content">
-          <h3>Script einbinden</h3>
-          <p>Füge unser ModuleScript in dein Spiel ein und konfiguriere deinen API-Key.</p>
+          <h3>Add the Script</h3>
+          <p>Add our ModuleScript to your game and configure your API key.</p>
         </div>
       </div>
 
       <div class="step">
         <div class="step-num">3</div>
         <div class="step-content">
-          <h3>Geschützt</h3>
-          <p>Ab sofort werden alle beitretenden Spieler automatisch gegen unsere Datenbank geprüft.</p>
+          <h3>Protected</h3>
+          <p>From now on, all joining players are automatically checked against our database.</p>
         </div>
       </div>
     </div>
@@ -532,41 +606,70 @@
     <div class="code-block">
       <span class="comment">-- ServerScriptService/TechnifiedShield.lua</span><br>
       <span class="keyword">local</span> Shield = <span class="keyword">require</span>(game.ServerScriptService.TechnifiedShieldClient)<br>
-      Shield.init(<span class="string">"ts_dein_api_key"</span>)
+      Shield.init(<span class="string">"ts_your_api_key"</span>)
     </div>
   </section>
 
   <!-- Request Form -->
   <section class="request-section" id="request">
     <div class="request-card">
-      <h2>API Key anfragen</h2>
-      <p class="subtitle">Fülle das Formular aus und wir melden uns bei dir.</p>
+      <h2>Request API Key</h2>
+      <p class="subtitle">Fill out the form and we'll get back to you.</p>
+
+      <div class="discord-requirement">
+        <p>You must join our Discord server so we can update you on your request status.</p>
+        <a href="https://discord.gg/a7x24snWzj" target="_blank" class="btn btn-discord">
+          <svg width="20" height="15" viewBox="0 0 71 55" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path d="M60.1 4.9A58.5 58.5 0 0045.4.5a.2.2 0 00-.2.1 40.8 40.8 0 00-1.8 3.7 54 54 0 00-16.2 0A37.4 37.4 0 0025.4.6a.2.2 0 00-.2-.1 58.4 58.4 0 00-14.7 4.4.2.2 0 00-.1.1C1.5 18.7-.9 32 .3 45.2v.1a59 59 0 0018 9.1.2.2 0 00.2-.1 42.1 42.1 0 003.6-5.9.2.2 0 00-.1-.3 38.8 38.8 0 01-5.5-2.6.2.2 0 010-.4l1.1-.9a.2.2 0 01.2 0 42 42 0 0036 0 .2.2 0 01.2 0l1.1.9a.2.2 0 010 .3 36.4 36.4 0 01-5.5 2.7.2.2 0 00-.1.3 47.3 47.3 0 003.6 5.9.2.2 0 00.3 0 58.8 58.8 0 0018-9v-.2c1.4-14.8-2.3-27.6-10-39a.2.2 0 00-.1 0zM23.7 37.3c-3.4 0-6.2-3.1-6.2-7s2.7-7 6.2-7 6.3 3.2 6.2 7-2.7 7-6.2 7zm23 0c-3.5 0-6.3-3.1-6.3-7s2.8-7 6.3-7 6.2 3.2 6.2 7-2.8 7-6.2 7z"/>
+          </svg>
+          Join Technified Discord
+        </a>
+      </div>
 
       <form id="request-form">
         <div class="form-group">
+          <label>Discord User ID</label>
+          <input type="text" id="discord-id" placeholder="e.g. 123456789012345678" required />
+          <small>Right-click your profile &gt; Copy User ID (enable Developer Mode in settings)</small>
+        </div>
+
+        <div class="form-group">
           <label>Discord Username</label>
-          <input type="text" id="discord" placeholder="z.B. username" required />
+          <input type="text" id="discord-username" placeholder="e.g. username" required />
         </div>
 
         <div class="form-group">
           <label>Roblox Username</label>
-          <input type="text" id="roblox" placeholder="Dein Roblox Name" required />
+          <input type="text" id="roblox" placeholder="Your Roblox username" required />
         </div>
 
         <div class="form-group">
-          <label>Spiel (Name oder Link)</label>
-          <input type="text" id="game" placeholder="z.B. roblox.com/games/123456" required />
+          <label>Game (Name or Link)</label>
+          <input type="text" id="game" placeholder="e.g. roblox.com/games/123456" required />
         </div>
 
         <div class="form-group">
-          <label>Warum möchtest du Shield nutzen?</label>
-          <textarea id="reason" placeholder="Kurze Beschreibung..." required></textarea>
+          <label>Roblox Group ID (optional)</label>
+          <input type="text" id="group-id" placeholder="e.g. 12345678" />
+          <small>If your game belongs to a group, enter the group ID</small>
         </div>
 
-        <button type="submit" class="btn btn-primary submit-btn">Anfrage senden</button>
+        <div class="form-group">
+          <label>Why do you want to use Shield?</label>
+          <textarea id="reason" placeholder="Brief description..." required></textarea>
+        </div>
+
+        <div class="checkbox-group">
+          <input type="checkbox" id="joined-discord" required />
+          <label for="joined-discord">
+            I have joined the <a href="https://discord.gg/a7x24snWzj" target="_blank">Technified Discord server</a>
+          </label>
+        </div>
+
+        <button type="submit" class="btn btn-primary submit-btn">Submit Request</button>
       </form>
 
-      <p class="form-note">Wir antworten normalerweise innerhalb von 24 Stunden via Discord.</p>
+      <p class="form-note">We typically respond within 24 hours via Discord DM.</p>
     </div>
   </section>
 
@@ -584,6 +687,12 @@
         if (data.flaggedPlayers != null) {
           document.getElementById('stat-players').textContent = data.flaggedPlayers.toLocaleString();
         }
+        if (data.watchedGroups != null) {
+          document.getElementById('stat-groups').textContent = data.watchedGroups.toLocaleString();
+        }
+        if (data.apiKeys != null) {
+          document.getElementById('stat-games').textContent = data.apiKeys.toLocaleString();
+        }
       } catch (e) {}
     }
 
@@ -593,14 +702,40 @@
     document.getElementById('request-form').addEventListener('submit', async (e) => {
       e.preventDefault();
 
-      const discord = document.getElementById('discord').value.trim();
-      const roblox = document.getElementById('roblox').value.trim();
-      const game = document.getElementById('game').value.trim();
-      const reason = document.getElementById('reason').value.trim();
+      const btn = e.target.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      btn.textContent = 'Submitting...';
 
-      // For now, just show success (you can add a backend endpoint later)
-      showToast('Anfrage gesendet! Wir melden uns bei dir auf Discord.', 'success');
-      document.getElementById('request-form').reset();
+      const data = {
+        discordId: document.getElementById('discord-id').value.trim(),
+        discordUsername: document.getElementById('discord-username').value.trim(),
+        robloxUsername: document.getElementById('roblox').value.trim(),
+        game: document.getElementById('game').value.trim(),
+        groupId: document.getElementById('group-id').value.trim() || null,
+        reason: document.getElementById('reason').value.trim(),
+      };
+
+      try {
+        const res = await fetch('/api/requests', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+        });
+
+        const result = await res.json();
+
+        if (res.ok) {
+          showToast('Request submitted! We will DM you on Discord with updates.', 'success');
+          document.getElementById('request-form').reset();
+        } else {
+          showToast(result.error || 'Failed to submit request', 'error');
+        }
+      } catch (err) {
+        showToast('Failed to submit request. Please try again.', 'error');
+      }
+
+      btn.disabled = false;
+      btn.textContent = 'Submit Request';
     });
 
     function showToast(msg, type) {

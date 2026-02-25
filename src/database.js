@@ -143,6 +143,27 @@ async function initDB() {
       ('friend_threshold', '3'),
       ('sample_size', '50')
     ON CONFLICT (key) DO NOTHING;
+
+    CREATE TABLE IF NOT EXISTS api_requests (
+      id                SERIAL PRIMARY KEY,
+      discord_id        TEXT NOT NULL,
+      discord_username  TEXT NOT NULL,
+      roblox_username   TEXT NOT NULL,
+      game              TEXT NOT NULL,
+      group_id          TEXT,
+      reason            TEXT,
+      status            TEXT DEFAULT 'pending',
+      created_at        TIMESTAMPTZ DEFAULT NOW(),
+      reviewed_at       TIMESTAMPTZ,
+      reviewed_by       TEXT,
+      response_message  TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ar_status ON api_requests(status);
+    CREATE INDEX IF NOT EXISTS idx_ar_discord_id ON api_requests(discord_id);
+
+    ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS roblox_group_id TEXT;
+    ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS discord_id TEXT;
   `);
 
   logger.info('[DB] Schema ready');

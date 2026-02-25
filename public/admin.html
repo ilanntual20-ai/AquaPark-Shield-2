@@ -480,6 +480,10 @@
       <a data-tab="keys" onclick="nav('keys',this)">
         <span class="icon">⚿</span> API Keys
       </a>
+      <a data-tab="requests" onclick="nav('requests',this)">
+        <span class="icon">✉</span> Requests
+        <span class="badge b-pending" id="nav-requests-count" style="display:none;margin-left:auto;padding:2px 6px;font-size:10px"></span>
+      </a>
     </nav>
     <div class="sidebar-footer">
       <div class="key-label">Admin Key</div>
@@ -861,6 +865,76 @@
         </div>
       </div>
 
+      <!-- ── API Requests ─────────────────────────────────────────────── -->
+      <div class="tab" id="tab-requests">
+        <div class="stats" style="margin-bottom: 8px">
+          <div class="stat">
+            <div class="stat-label">Pending</div>
+            <div class="stat-val" style="color:var(--yellow)" id="req-pending">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Approved</div>
+            <div class="stat-val" style="color:var(--green)" id="req-approved">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Rejected</div>
+            <div class="stat-val" style="color:var(--red)" id="req-rejected">—</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Pending Requests</div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Discord</th>
+                  <th>Roblox</th>
+                  <th>Game</th>
+                  <th>Group</th>
+                  <th>Reason</th>
+                  <th>Submitted</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="requests-body">
+                <tr><td colspan="7" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <div class="card-title">Request History</div>
+          <div class="form-row" style="margin-bottom:14px">
+            <div class="fg" style="max-width:150px">
+              <label>Status Filter</label>
+              <select id="req-filter" onchange="loadRequestHistory()">
+                <option value="">All</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Discord</th>
+                  <th>Game</th>
+                  <th>Status</th>
+                  <th>Reviewed</th>
+                  <th>By</th>
+                </tr>
+              </thead>
+              <tbody id="requests-history-body">
+                <tr><td colspan="5" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
     </div><!-- .content -->
   </main>
 </div><!-- #app -->
@@ -885,6 +959,7 @@ const TITLES = {
   scan:     'Scan',
   lookup:   'Roblox Lookup',
   keys:     'API Keys',
+  requests: 'API Requests',
 };
 
 // ─── API wrapper ─────────────────────────────────────────────────────────────
@@ -973,6 +1048,7 @@ function loadTab(name) {
   if (name === 'flagged')  { loadFlagged(1); loadDiscordFlagged(1); }
   if (name === 'scan')     { loadGroups(); loadScanLogs(1); loadDiscoverySettings(); }
   if (name === 'keys')     { loadKeys(); }
+  if (name === 'requests') { loadRequestStats(); loadPendingRequests(); loadRequestHistory(); }
   // lookup loads on demand
 }
 
@@ -1923,6 +1999,135 @@ function scanTypeMeta(t) {
   if (t === 'auto_discovery') return { label: 'Discovery', badge: 'b-pending' };
   return { label: t || 'Unknown', badge: 'b-manual' };
 }
+
+// ─── API Requests ─────────────────────────────────────────────────────────────
+async function loadRequestStats() {
+  try {
+    const d = await api('/admin/requests/stats');
+    set('req-pending', d.pending ?? 0);
+    set('req-approved', d.approved ?? 0);
+    set('req-rejected', d.rejected ?? 0);
+
+    // Update nav badge
+    const badge = document.getElementById('nav-requests-count');
+    if (d.pending > 0) {
+      badge.textContent = d.pending;
+      badge.style.display = 'inline-flex';
+    } else {
+      badge.style.display = 'none';
+    }
+  } catch (_) {}
+}
+
+async function loadPendingRequests() {
+  const tbody = document.getElementById('requests-body');
+  try {
+    const d = await api('/admin/requests?status=pending');
+    if (!d.requests?.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="empty">No pending requests</td></tr>';
+      return;
+    }
+    tbody.innerHTML = d.requests.map(r => `
+      <tr>
+        <td>
+          <div style="font-weight:500">${esc(r.discord_username)}</div>
+          <div style="font-size:11px;color:var(--muted)">${esc(r.discord_id)}</div>
+        </td>
+        <td>${esc(r.roblox_username)}</td>
+        <td style="max-width:150px;overflow:hidden;text-overflow:ellipsis">${esc(r.game)}</td>
+        <td>${r.group_id ? esc(r.group_id) : '<span style="color:var(--muted)">—</span>'}</td>
+        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--text-2)">${esc(r.reason || '—')}</td>
+        <td style="font-size:12px;color:var(--muted)">${fmtTime(r.created_at)}</td>
+        <td style="white-space:nowrap">
+          <button class="btn btn-sm" style="background:var(--green);color:#fff" onclick="approveRequest(${r.id})">Approve</button>
+          <button class="btn btn-sm btn-ghost" style="color:var(--red)" onclick="rejectRequest(${r.id})">Reject</button>
+        </td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="7" class="empty">Error: ${esc(e.message)}</td></tr>`;
+  }
+}
+
+async function loadRequestHistory() {
+  const tbody = document.getElementById('requests-history-body');
+  const filter = document.getElementById('req-filter').value;
+  try {
+    let url = '/admin/requests';
+    if (filter) url += `?status=${filter}`;
+    else url += '?status=approved'; // Default to showing approved first
+
+    const d = await api(url);
+    const requests = d.requests?.filter(r => r.status !== 'pending') || [];
+
+    if (!requests.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty">No request history</td></tr>';
+      return;
+    }
+    tbody.innerHTML = requests.slice(0, 50).map(r => `
+      <tr>
+        <td>
+          <div style="font-weight:500">${esc(r.discord_username)}</div>
+          <div style="font-size:11px;color:var(--muted)">${esc(r.discord_id)}</div>
+        </td>
+        <td style="max-width:150px;overflow:hidden;text-overflow:ellipsis">${esc(r.game)}</td>
+        <td><span class="badge ${r.status === 'approved' ? 'b-completed' : 'b-failed'}">${r.status}</span></td>
+        <td style="font-size:12px;color:var(--muted)">${r.reviewed_at ? fmtTime(r.reviewed_at) : '—'}</td>
+        <td style="font-size:12px;color:var(--muted)">${esc(r.reviewed_by || '—')}</td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="5" class="empty">Error: ${esc(e.message)}</td></tr>`;
+  }
+}
+
+async function approveRequest(id) {
+  if (!confirm('Approve this request and create an API key?')) return;
+  try {
+    const d = await api(`/admin/requests/${id}/approve`, { method: 'POST' });
+    if (d.dmSent) {
+      toast('Request approved! API key sent via Discord DM.', 'success');
+    } else {
+      toast('Request approved! Could not send DM — copy key: ' + d.key, 'warn');
+      // Show the key in a prompt so admin can copy it
+      prompt('API Key (DM failed - provide manually):', d.key);
+    }
+    loadRequestStats();
+    loadPendingRequests();
+    loadRequestHistory();
+  } catch (e) {
+    toast('Failed to approve: ' + e.message, 'error');
+  }
+}
+
+async function rejectRequest(id) {
+  const reason = prompt('Rejection reason (optional):');
+  if (reason === null) return; // Cancelled
+
+  try {
+    const d = await api(`/admin/requests/${id}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason || null }),
+    });
+    if (d.dmSent) {
+      toast('Request rejected. User notified via Discord DM.', 'info');
+    } else {
+      toast('Request rejected. Could not send DM to user.', 'warn');
+    }
+    loadRequestStats();
+    loadPendingRequests();
+    loadRequestHistory();
+  } catch (e) {
+    toast('Failed to reject: ' + e.message, 'error');
+  }
+}
+
+// Load request stats on overview page too
+const origLoadStats = loadStats;
+loadStats = async function() {
+  await origLoadStats();
+  loadRequestStats(); // Update nav badge
+};
 
 // ─── Boot ────────────────────────────────────────────────────────────────────
 const saved = localStorage.getItem('ts_key');
