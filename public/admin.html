@@ -1,0 +1,1936 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Technified Shield</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:          #0e0e10;
+      --surface:     #141416;
+      --surface2:    #1b1b1f;
+      --surface3:    #222227;
+      --border:      #28282e;
+      --border-l:    #333339;
+      --accent:      #0A84FF;
+      --accent-dim:  rgba(10,132,255,.10);
+      --accent-glow: rgba(10,132,255,.20);
+      --red:         #FF453A;
+      --red-dim:     rgba(255,69,58,.12);
+      --green:       #32D74B;
+      --green-dim:   rgba(50,215,75,.12);
+      --yellow:      #FFD60A;
+      --yellow-dim:  rgba(255,214,10,.12);
+      --text:        #eaeaf0;
+      --text-2:      #9898a6;
+      --muted:       #64646e;
+      --sidebar-w:   220px;
+      --r:           10px;
+      --r-sm:        7px;
+      --r-lg:        16px;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+      font-size: 13.5px;
+      line-height: 1.5;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+    }
+
+    /* ── Login Overlay ───────────────────────────────────────────────────── */
+    #overlay {
+      position: fixed; inset: 0;
+      background: rgba(5, 5, 7, 0.96);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 999;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+    #overlay.hidden { display: none; }
+
+    .login-card {
+      background: var(--surface);
+      border: 1px solid var(--border-l);
+      border-radius: 20px;
+      padding: 44px 40px 40px;
+      width: 380px;
+      display: flex; flex-direction: column; gap: 0;
+      animation: cardIn .3s cubic-bezier(.34,1.2,.64,1) both;
+    }
+
+    @keyframes cardIn {
+      from { opacity: 0; transform: scale(.94) translateY(10px); }
+      to   { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .login-icon {
+      width: 72px; height: 72px;
+      margin: 0 auto 24px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .login-icon img {
+      width: 72px; height: 72px;
+      object-fit: contain;
+    }
+
+    .login-title {
+      text-align: center;
+      font-size: 22px; font-weight: 700;
+      letter-spacing: -.4px;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+    .login-sub {
+      text-align: center;
+      font-size: 14px; color: var(--muted);
+      margin-bottom: 32px;
+    }
+
+    .login-label {
+      font-size: 12px; font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase; letter-spacing: .7px;
+      margin-bottom: 8px;
+      display: block;
+    }
+
+    .login-input {
+      width: 100%;
+      background: rgba(255,255,255,.04);
+      border: 1px solid var(--border-l);
+      border-radius: 12px;
+      color: var(--text);
+      padding: 13px 16px;
+      font-size: 14px;
+      outline: none;
+      font-family: inherit;
+      transition: border-color .2s, box-shadow .2s, background .2s;
+      margin-bottom: 10px;
+    }
+    .login-input:focus {
+      border-color: var(--accent);
+      background: rgba(10,132,255,.06);
+      box-shadow: 0 0 0 3px rgba(10,132,255,.15);
+    }
+    .login-input::placeholder { color: var(--muted); }
+
+    .login-err {
+      font-size: 12.5px; color: var(--red);
+      text-align: center;
+      min-height: 18px;
+      margin-bottom: 4px;
+      display: none;
+    }
+
+    .login-btn {
+      width: 100%;
+      background: var(--accent);
+      border: none;
+      border-radius: 12px;
+      color: #fff;
+      padding: 14px;
+      font-size: 15px; font-weight: 600;
+      cursor: pointer; font-family: inherit;
+      margin-top: 6px;
+      transition: opacity .15s;
+      letter-spacing: -.1px;
+    }
+    .login-btn:hover:not(:disabled) { opacity: .85; }
+    .login-btn:active:not(:disabled) { opacity: .75; }
+    .login-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+    /* ── Sidebar ─────────────────────────────────────────────────────────── */
+    .sidebar {
+      width: var(--sidebar-w);
+      min-height: 100vh;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .sidebar-logo {
+      padding: 20px 16px 16px;
+      font-size: 14.5px; font-weight: 700;
+      color: var(--text);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px;
+      letter-spacing: -.2px;
+    }
+    .sidebar-logo .logo-icon {
+      width: 28px; height: 28px;
+      flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .sidebar-logo .logo-icon img {
+      width: 28px; height: 28px;
+      object-fit: contain;
+    }
+    .sidebar-logo .logo-name { color: var(--text); }
+    .sidebar-logo .logo-sub  { font-size: 10px; color: var(--muted); font-weight: 400; display: block; }
+
+    nav { flex: 1; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; }
+
+    nav a {
+      display: flex; align-items: center; gap: 10px;
+      padding: 9px 11px;
+      border-radius: var(--r);
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13.5px;
+      transition: background .12s, color .12s;
+      cursor: pointer;
+      user-select: none;
+    }
+    nav a .icon {
+      font-size: 15px; width: 20px; text-align: center;
+      flex-shrink: 0; opacity: .7;
+      transition: opacity .12s;
+    }
+    nav a:hover  { background: var(--surface2); color: var(--text-2); }
+    nav a:hover .icon { opacity: 1; }
+    nav a.active { background: var(--accent-dim); color: var(--accent); }
+    nav a.active .icon { opacity: 1; }
+
+    .sidebar-footer {
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .sidebar-footer .key-label { font-weight: 600; margin-bottom: 3px; color: var(--text-2); }
+    .sidebar-footer .key-val {
+      font-family: 'SF Mono', 'Fira Code', monospace; font-size: 11px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      color: var(--muted);
+    }
+    .sidebar-footer button {
+      background: none; border: none;
+      color: var(--accent); font-size: 11.5px;
+      cursor: pointer; padding: 0; margin-top: 5px;
+      font-family: inherit; font-weight: 500;
+    }
+    .sidebar-footer button:hover { opacity: .75; }
+
+    /* ── Main ────────────────────────────────────────────────────────────── */
+    #app { display: flex; width: 100%; height: 100vh; }
+    #app.hidden { display: none; }
+
+    main {
+      flex: 1; overflow-y: auto;
+      display: flex; flex-direction: column;
+      min-width: 0;
+      background: var(--bg);
+    }
+
+    .topbar {
+      padding: 20px 26px 18px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px;
+      position: sticky; top: 0;
+      background: var(--bg);
+      z-index: 10;
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar h1 { font-size: 18px; font-weight: 700; letter-spacing: -.3px; }
+    .topbar-right { display: flex; gap: 8px; align-items: center; }
+
+    .content {
+      padding: 22px 26px 52px;
+      display: flex; flex-direction: column;
+      gap: 18px;
+    }
+
+    /* ── Tabs ────────────────────────────────────────────────────────────── */
+    .tab { display: none; flex-direction: column; gap: 18px; }
+    .tab.active { display: flex; }
+
+    /* ── Stat cards ──────────────────────────────────────────────────────── */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+      gap: 12px;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      padding: 18px 18px 16px;
+      transition: border-color .15s;
+    }
+    .stat:hover { border-color: var(--border-l); }
+    .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .7px; font-weight: 600; }
+    .stat-val   { font-size: 32px; font-weight: 700; margin-top: 6px; line-height: 1; letter-spacing: -.5px; }
+    .stat-val.accent { color: var(--accent); }
+
+    /* ── Card ────────────────────────────────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      padding: 20px;
+    }
+    .card-title {
+      font-size: 14px; font-weight: 600;
+      margin-bottom: 16px;
+      letter-spacing: -.1px;
+    }
+    .card-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+    /* ── Table ───────────────────────────────────────────────────────────── */
+    .tbl-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th {
+      text-align: left; font-size: 11px;
+      text-transform: uppercase; letter-spacing: .6px;
+      color: var(--muted); padding: 0 12px 10px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap; font-weight: 600;
+    }
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px; vertical-align: middle;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: var(--surface2); }
+    .empty { text-align: center; color: var(--muted); padding: 32px; font-size: 13px; }
+
+    /* ── Badges ──────────────────────────────────────────────────────────── */
+    .badge {
+      display: inline-flex; align-items: center;
+      padding: 3px 9px; border-radius: 6px;
+      font-size: 11px; font-weight: 600; white-space: nowrap;
+    }
+    .b-group    { background: var(--accent-dim);             color: var(--accent); }
+    .b-discord  { background: rgba(88,101,242,.14);          color: #7b8fff; }
+    .b-manual   { background: var(--green-dim);              color: var(--green); }
+    .b-completed{ background: var(--green-dim);              color: var(--green); }
+    .b-failed   { background: var(--red-dim);                color: var(--red); }
+    .b-running  { background: var(--yellow-dim);             color: var(--yellow); }
+    .b-pending  { background: var(--accent-dim);             color: var(--accent); }
+    .b-admin    { background: var(--red-dim);                color: var(--red); }
+
+    /* ── Forms ───────────────────────────────────────────────────────────── */
+    .form-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+    .fg { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 120px; }
+    label { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+
+    textarea {
+      resize: vertical;
+      min-height: 100px;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="search"],
+    textarea,
+    select {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      color: var(--text);
+      padding: 9px 12px;
+      font-size: 13px;
+      outline: none;
+      width: 100%;
+      font-family: inherit;
+      transition: border-color .15s, box-shadow .15s;
+      appearance: none;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(10,132,255,.14);
+    }
+    input::placeholder { color: var(--muted); }
+    select option { background: var(--surface2); }
+
+    /* ── Buttons ─────────────────────────────────────────────────────────── */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 9px 17px;
+      border-radius: var(--r-sm);
+      border: none;
+      font-size: 13px; font-weight: 500;
+      cursor: pointer; font-family: inherit;
+      white-space: nowrap;
+      transition: opacity .15s, transform .1s, box-shadow .15s;
+    }
+    .btn:disabled { opacity: .4; cursor: not-allowed; }
+    .btn:not(:disabled):hover { opacity: .88; }
+    .btn:not(:disabled):active { transform: scale(.98); }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-danger  { background: var(--red); color: #fff; }
+    .btn-ghost   { background: var(--surface2); color: var(--text-2); border: 1px solid var(--border); }
+    .btn-sm { padding: 6px 12px; font-size: 12px; }
+
+    /* ── Toolbar ─────────────────────────────────────────────────────────── */
+    .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+    .toolbar input[type="search"] { max-width: 240px; }
+    .toolbar select { max-width: 160px; }
+
+    /* ── Pagination ──────────────────────────────────────────────────────── */
+    .pagination {
+      display: flex; align-items: center; gap: 8px;
+      margin-top: 12px; font-size: 12.5px; color: var(--muted);
+    }
+    .pagination .total { margin-left: auto; }
+
+    /* ── Key reveal ──────────────────────────────────────────────────────── */
+    .key-box {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      padding: 11px 14px;
+      font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12.5px;
+      word-break: break-all;
+      color: var(--green);
+    }
+
+    /* ── Checkbox ────────────────────────────────────────────────────────── */
+    input[type="checkbox"] {
+      width: 15px; height: 15px; cursor: pointer;
+      accent-color: var(--accent);
+    }
+
+    /* ── Toast ───────────────────────────────────────────────────────────── */
+    #toasts {
+      position: fixed; bottom: 20px; right: 20px;
+      display: flex; flex-direction: column; gap: 8px;
+      z-index: 9999;
+    }
+    .toast {
+      padding: 11px 18px; border-radius: var(--r);
+      font-size: 13px; max-width: 300px;
+      animation: toastIn .2s cubic-bezier(.34,1.3,.64,1);
+      pointer-events: none; font-weight: 500;
+    }
+    .t-success { background: #0d2218; border: 1px solid rgba(50,215,75,.25); color: var(--green); }
+    .t-error   { background: #250e0e; border: 1px solid rgba(255,69,58,.25); color: var(--red); }
+    .t-info    { background: #0e0e1a; border: 1px solid rgba(10,132,255,.25); color: var(--accent); }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(10px) scale(.95); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    /* ── Code ────────────────────────────────────────────────────────────── */
+    code {
+      font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px;
+      background: var(--surface2); padding: 2px 7px;
+      border-radius: 5px; color: var(--accent);
+    }
+
+    /* ── Scrollbar ───────────────────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-l); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+  </style>
+</head>
+<body>
+
+<!-- ── Login Overlay ─────────────────────────────────────────────────────── -->
+<div id="overlay">
+  <div class="login-card">
+    <div class="login-icon"><img src="/logo.png" alt="Technified Logo" /></div>
+    <div class="login-title">Technified Shield</div>
+    <div class="login-sub">Sign in to your admin dashboard</div>
+
+    <label class="login-label" for="key-input">Admin Key</label>
+    <input type="password" class="login-input" id="key-input"
+           placeholder="Paste your admin key here" autocomplete="off" />
+
+    <p class="login-err" id="key-err"></p>
+    <button class="login-btn" id="connect-btn" onclick="connect()">Continue</button>
+  </div>
+</div>
+
+<!-- ── App Shell ─────────────────────────────────────────────────────────── -->
+<div id="app" class="hidden">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <div class="logo-icon"><img src="/logo.png" alt="Technified Logo" /></div>
+      <div>
+        <span class="logo-name">Technified Shield</span>
+        <span class="logo-sub">Admin Panel</span>
+      </div>
+    </div>
+    <nav>
+      <a data-tab="overview" class="active" onclick="nav('overview',this)">
+        <span class="icon">◈</span> Overview
+      </a>
+      <a data-tab="flagged" onclick="nav('flagged',this)">
+        <span class="icon">⚑</span> Flagged
+      </a>
+      <a data-tab="scan" onclick="nav('scan',this)">
+        <span class="icon">⟳</span> Scan
+      </a>
+      <a data-tab="lookup" onclick="nav('lookup',this)">
+        <span class="icon">⊕</span> Lookup
+      </a>
+      <a data-tab="keys" onclick="nav('keys',this)">
+        <span class="icon">⚿</span> API Keys
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="key-label">Admin Key</div>
+      <div class="key-val" id="key-display">—</div>
+      <button onclick="logout()">Switch key</button>
+    </div>
+  </aside>
+
+  <!-- Content -->
+  <main>
+    <div class="topbar">
+      <h1 id="page-title">Overview</h1>
+      <div class="topbar-right">
+        <button class="btn btn-ghost btn-sm" onclick="refresh()">↺ Refresh</button>
+      </div>
+    </div>
+
+    <div class="content">
+
+      <!-- ── Overview ─────────────────────────────────────────────────── -->
+      <div class="tab active" id="tab-overview">
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-label">Flagged Players</div>
+            <div class="stat-val accent" id="s-players">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Discord Members</div>
+            <div class="stat-val accent" id="s-discord">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Watched Groups</div>
+            <div class="stat-val" id="s-groups">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Active API Keys</div>
+            <div class="stat-val" id="s-keys">—</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Recent Scans</div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Type</th><th>Target</th><th>Found</th><th>Status</th><th>Started</th><th>Duration</th>
+                </tr>
+              </thead>
+              <tbody id="scans-body">
+                <tr><td colspan="5" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Flagged ──────────────────────────────────────────────────── -->
+      <div class="tab" id="tab-flagged">
+
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.8px;
+                    color:var(--muted);font-weight:600;padding:0 2px">Roblox</div>
+
+        <div class="card">
+          <div class="card-title">Flag a Player Manually</div>
+          <div class="form-row">
+            <div class="fg" style="max-width:160px">
+              <label>Roblox ID</label>
+              <input type="text" id="mf-id" placeholder="123456789" />
+            </div>
+            <div class="fg" style="max-width:180px">
+              <label>Username (optional)</label>
+              <input type="text" id="mf-user" placeholder="PlayerName" />
+            </div>
+            <div class="fg">
+              <label>Reason</label>
+              <input type="text" id="mf-reason" placeholder="e.g. Known condo host" />
+            </div>
+            <button class="btn btn-primary" style="flex-shrink:0" onclick="manualFlag()">Flag</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Mass Flag</div>
+          <div class="fg" style="margin-bottom:10px">
+            <label>Usernames or IDs <span style="color:var(--muted);font-weight:400">(one per line — mix of both works)</span></label>
+            <textarea id="bulk-entries" rows="6"
+              placeholder="BrokenHat&#10;123456789&#10;SomeUsername&#10;987654321"></textarea>
+          </div>
+          <div class="fg" style="margin-bottom:14px;max-width:420px">
+            <label>Reason</label>
+            <input type="text" id="bulk-reason" placeholder="e.g. NSFW/Condo community member" />
+          </div>
+          <button class="btn btn-danger" id="bulk-btn" onclick="massFlag()">⚑ Flag All</button>
+          <div id="bulk-result" style="margin-top:12px"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
+            <span>Flagged Players</span>
+            <button class="btn btn-ghost btn-sm" onclick="deduplicateFlagged()">Clear Duplicates</button>
+          </div>
+          <div class="toolbar">
+            <input type="search" id="fp-search" placeholder="Search by ID or username…" oninput="debouncedSearch()" />
+            <select id="fp-source" onchange="loadFlagged(1)">
+              <option value="">All sources</option>
+              <option value="roblox_group">Roblox Group</option>
+              <option value="discord_server">Discord Server</option>
+              <option value="manual">Manual</option>
+            </select>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Roblox ID</th><th>Username</th><th>Reason</th><th>Source</th><th>Flagged</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="flagged-body">
+                <tr><td colspan="6" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <button class="btn btn-ghost btn-sm" id="fp-prev" onclick="loadFlagged(flaggedPage-1)">← Prev</button>
+            <span id="fp-page">1 / 1</span>
+            <button class="btn btn-ghost btn-sm" id="fp-next" onclick="loadFlagged(flaggedPage+1)">Next →</button>
+            <span class="total" id="fp-total"></span>
+          </div>
+        </div>
+
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.8px;
+                    color:var(--muted);font-weight:600;padding:0 2px;margin-top:4px">Discord</div>
+
+        <div class="card">
+          <div class="card-title">Flag a Discord Member Manually</div>
+          <div class="form-row">
+            <div class="fg" style="max-width:180px">
+              <label>Discord ID</label>
+              <input type="text" id="df-id" placeholder="e.g. 123456789012345678" />
+            </div>
+            <div class="fg" style="max-width:180px">
+              <label>Username (optional)</label>
+              <input type="text" id="df-user" placeholder="user#0000" />
+            </div>
+            <div class="fg">
+              <label>Notes (optional)</label>
+              <input type="text" id="df-notes" placeholder="e.g. Condo organiser" />
+            </div>
+            <button class="btn btn-primary" style="flex-shrink:0" onclick="manualFlagDiscord()">Flag</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Flagged Discord Members</div>
+          <div class="toolbar">
+            <input type="search" id="df-search" placeholder="Search by ID or username…" oninput="debouncedDiscordSearch()" />
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Discord ID</th><th>Username</th><th>Notes</th><th>Server</th><th>Flagged</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="discord-body">
+                <tr><td colspan="6" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <button class="btn btn-ghost btn-sm" id="df-prev" onclick="loadDiscordFlagged(discordPage-1)">← Prev</button>
+            <span id="df-page">1 / 1</span>
+            <button class="btn btn-ghost btn-sm" id="df-next" onclick="loadDiscordFlagged(discordPage+1)">Next →</button>
+            <span class="total" id="df-total"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Scan ──────────────────────────────────────────────────────── -->
+      <div class="tab" id="tab-scan">
+
+        <div class="card" style="border-color:var(--accent);background:linear-gradient(135deg,var(--surface) 0%,rgba(10,132,255,.04) 100%)">
+          <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
+            <span>Auto-Discovery</span>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:500">
+              <input type="checkbox" id="disc-enabled" onchange="toggleDiscovery(this.checked)" />
+              <span id="disc-status" style="color:var(--muted)">Disabled</span>
+            </label>
+          </div>
+          <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px">
+            Automatically crawls flagged players' groups and friend networks to discover new targets.
+          </p>
+          <div class="form-row" style="margin-bottom:14px">
+            <div class="fg" style="max-width:140px">
+              <label>Risk Threshold %</label>
+              <input type="text" id="disc-risk" placeholder="25" />
+            </div>
+            <div class="fg" style="max-width:140px">
+              <label>Players to Check</label>
+              <input type="text" id="disc-sample" placeholder="15" />
+            </div>
+            <button class="btn btn-ghost" style="flex-shrink:0" onclick="saveDiscoverySettings()">Save</button>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center">
+            <button class="btn btn-primary" id="disc-run-btn" onclick="runDiscoveryNow()">Run Now</button>
+            <span id="disc-cron" style="font-size:12px;color:var(--muted)"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Scan Roblox Group</div>
+          <div class="form-row" style="margin-bottom:14px">
+            <div class="fg" style="max-width:200px">
+              <label>Group ID</label>
+              <input type="text" id="sg-id" placeholder="e.g. 12345678" />
+            </div>
+            <div class="fg">
+              <label>Reason <span style="color:var(--muted);font-weight:400">(optional)</span></label>
+              <input type="text" id="sg-reason" placeholder="e.g. NSFW/Condo community" />
+            </div>
+          </div>
+          <div style="margin-bottom:14px">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+              <input type="checkbox" id="sg-use-cookie" onchange="toggleCookieInput()" />
+              <span>Use Roblox Cookie <span style="color:var(--muted);font-weight:400">(for private groups)</span></span>
+            </label>
+            <div id="sg-cookie-wrap" style="display:none;margin-top:10px">
+              <input type="password" id="sg-cookie" placeholder=".ROBLOSECURITY cookie value" style="max-width:400px" />
+              <p style="font-size:11px;color:var(--muted);margin-top:6px">
+                Cookie is only used for this scan and not stored.
+              </p>
+            </div>
+          </div>
+          <button class="btn btn-primary" id="sg-btn" onclick="scanGroup()">Start Scan</button>
+        </div>
+
+        <div class="card">
+          <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
+            <span>Scan Logs</span>
+            <select id="sl-filter" onchange="loadScanLogs(1)" style="max-width:140px">
+              <option value="">All</option>
+              <option value="failed">Failed only</option>
+              <option value="completed">Completed</option>
+              <option value="running">Running</option>
+            </select>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Type</th><th>Target</th><th>Found</th><th>Status</th><th>Started</th><th>Duration</th>
+                </tr>
+              </thead>
+              <tbody id="sl-body">
+                <tr><td colspan="6" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <button class="btn btn-ghost btn-sm" id="sl-prev" onclick="loadScanLogs(scanLogPage-1)">← Prev</button>
+            <span id="sl-page">1 / 1</span>
+            <button class="btn btn-ghost btn-sm" id="sl-next" onclick="loadScanLogs(scanLogPage+1)">Next →</button>
+            <span class="total" id="sl-total"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
+            <span>Watched Roblox Groups</span>
+            <button class="btn btn-ghost btn-sm" onclick="rescanAll()">↺ Rescan All</button>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Group ID</th><th>Name</th><th>Reason</th><th>Members</th><th>Last Scanned</th><th>Auto Rescan</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="groups-body">
+                <tr><td colspan="6" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ── Lookup ───────────────────────────────────────────────────── -->
+      <div class="tab" id="tab-lookup">
+
+        <div class="card-row">
+
+          <div class="card">
+            <div class="card-title">Roblox User Lookup</div>
+            <div class="form-row">
+              <div class="fg">
+                <label>User ID or Username</label>
+                <input type="text" id="lu-id" placeholder="e.g. 123456789 or PlayerName"
+                       onkeydown="if(event.key==='Enter')doLookup()" />
+              </div>
+              <button class="btn btn-primary" id="lu-btn" onclick="doLookup()">Look Up</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Group Risk Analysis</div>
+            <div class="form-row">
+              <div class="fg" style="max-width:180px">
+                <label>Group ID</label>
+                <input type="text" id="gr-id" placeholder="e.g. 12345678"
+                       onkeydown="if(event.key==='Enter')analyzeGroup()" />
+              </div>
+              <div class="fg" style="max-width:180px">
+                <label>Filter by Role</label>
+                <select id="gr-role">
+                  <option value="">All Roles</option>
+                </select>
+              </div>
+              <button class="btn btn-primary" id="gr-btn" onclick="analyzeGroup()">Analyze</button>
+            </div>
+            <div style="margin-top:12px">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+                <input type="checkbox" id="gr-use-cookie" onchange="toggleGrCookie()" />
+                <span>Use Roblox Cookie <span style="color:var(--muted);font-weight:400">(for private groups)</span></span>
+              </label>
+              <div id="gr-cookie-wrap" style="display:none;margin-top:10px">
+                <input type="password" id="gr-cookie" placeholder=".ROBLOSECURITY cookie value" style="max-width:400px" />
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <div id="gr-results"></div>
+        <div id="lu-results"></div>
+      </div>
+
+      <!-- ── API Keys ──────────────────────────────────────────────────── -->
+      <div class="tab" id="tab-keys">
+
+        <div class="card">
+          <div class="card-title">Create API Key</div>
+          <div class="form-row">
+            <div class="fg">
+              <label>Key Name</label>
+              <input type="text" id="nk-name" placeholder="e.g. Sword Fight Game" />
+            </div>
+            <div class="fg">
+              <label>Owner (optional)</label>
+              <input type="text" id="nk-owner" placeholder="Your Roblox username" />
+            </div>
+            <button class="btn btn-primary" style="flex-shrink:0" onclick="createKey()">Create Key</button>
+          </div>
+        </div>
+
+        <div class="card" id="key-reveal" style="display:none">
+          <div class="card-title" style="color:var(--green)">✓ Key Created — Save it now!</div>
+          <p style="font-size:12.5px;color:var(--muted);margin-bottom:10px">
+            This is the only time the key will be shown.
+          </p>
+          <div class="key-box" id="key-reveal-val"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Active API Keys</div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th><th>Owner</th><th>Requests</th><th>Last Used</th><th>Type</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="keys-body">
+                <tr><td colspan="6" class="empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- .content -->
+  </main>
+</div><!-- #app -->
+
+<div id="toasts"></div>
+
+<script>
+// ─── State ──────────────────────────────────────────────────────────────────
+let ADMIN_KEY    = '';
+let flaggedPage  = 1;
+let flaggedPages = 1;
+let searchTimer  = null;
+let discordPage  = 1;
+let discordPages = 1;
+let discordTimer = null;
+let scanLogPage  = 1;
+let scanLogPages = 1;
+
+const TITLES = {
+  overview: 'Overview',
+  flagged:  'Flagged',
+  scan:     'Scan',
+  lookup:   'Roblox Lookup',
+  keys:     'API Keys',
+};
+
+// ─── API wrapper ─────────────────────────────────────────────────────────────
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Admin-Key': ADMIN_KEY,
+      ...(opts.headers || {}),
+    },
+  });
+
+  if (res.status === 401 || res.status === 403) {
+    toast('Admin key rejected — please reconnect.', 'error');
+    logout();
+    throw new Error('Unauthorized');
+  }
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+// ─── Auth ────────────────────────────────────────────────────────────────────
+async function connect() {
+  const key = document.getElementById('key-input').value.trim();
+  if (!key) return;
+
+  const btn   = document.getElementById('connect-btn');
+  const errEl = document.getElementById('key-err');
+  errEl.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = 'Signing in…';
+
+  try {
+    const res = await fetch('/admin/stats', {
+      headers: { 'X-Admin-Key': key, 'Content-Type': 'application/json' },
+    });
+    if (res.status === 401 || res.status === 403) throw new Error('Invalid admin key.');
+    if (!res.ok) throw new Error('Server error — is the API running?');
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.style.display = 'block';
+    btn.disabled = false;
+    btn.textContent = 'Continue';
+    return;
+  }
+
+  ADMIN_KEY = key;
+  localStorage.setItem('ts_key', key);
+  document.getElementById('overlay').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  document.getElementById('key-display').textContent =
+    key.slice(0, 10) + '…' + key.slice(-4);
+  btn.disabled = false;
+  btn.textContent = 'Continue';
+  loadTab('overview');
+}
+
+function logout() {
+  localStorage.removeItem('ts_key');
+  ADMIN_KEY = '';
+  document.getElementById('key-input').value = '';
+  document.getElementById('key-err').style.display = 'none';
+  document.getElementById('overlay').classList.remove('hidden');
+  document.getElementById('app').classList.add('hidden');
+}
+
+document.getElementById('key-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') connect();
+});
+
+// ─── Navigation ──────────────────────────────────────────────────────────────
+function nav(tabName, el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('nav a').forEach(a => a.classList.remove('active'));
+  document.getElementById('tab-' + tabName).classList.add('active');
+  el.classList.add('active');
+  document.getElementById('page-title').textContent = TITLES[tabName];
+  loadTab(tabName);
+}
+
+function loadTab(name) {
+  if (name === 'overview') { loadStats(); loadScans(); }
+  if (name === 'flagged')  { loadFlagged(1); loadDiscordFlagged(1); }
+  if (name === 'scan')     { loadGroups(); loadScanLogs(1); loadDiscoverySettings(); }
+  if (name === 'keys')     { loadKeys(); }
+  // lookup loads on demand
+}
+
+function refresh() {
+  const active = document.querySelector('.tab.active');
+  if (!active) return;
+  loadTab(active.id.replace('tab-', ''));
+  toast('Refreshed', 'info');
+}
+
+// ─── Error row toggle ────────────────────────────────────────────────────────
+function toggleErr(rowId) {
+  const row = document.getElementById(rowId);
+  if (!row) return;
+  const open    = row.style.display !== 'none';
+  row.style.display = open ? 'none' : 'table-row';
+  // flip the arrow prefix (ov- or sl-)
+  const prefix  = rowId.startsWith('ov-') ? 'ov-arr-' : 'sl-arr-';
+  const arrEl   = document.getElementById(prefix + rowId.replace(/^(ov|sl)-/, ''));
+  if (arrEl) arrEl.textContent = open ? '▶' : '▼';
+}
+
+// ─── Overview ────────────────────────────────────────────────────────────────
+async function loadStats() {
+  try {
+    const d = await api('/admin/stats');
+    set('s-players', d.flaggedRobloxPlayers  ?? '—');
+    set('s-discord',  d.flaggedDiscordMembers ?? '—');
+    set('s-groups',   d.watchedGroups         ?? '—');
+    set('s-keys',     d.activeApiKeys         ?? '—');
+  } catch (_) {}
+}
+
+async function loadScans() {
+  const tbody = document.getElementById('scans-body');
+  try {
+    const d = await api('/admin/scans?limit=15');
+    if (!d.scans?.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No scans yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = d.scans.map(s => {
+      const failed  = s.status === 'failed';
+      const hasErr  = failed && s.error_message;
+      const { label: typeLabel, badge: typeBadge } = scanTypeMeta(s.scan_type);
+      const duration  = s.completed_at
+        ? fmtDuration(s.started_at, s.completed_at)
+        : (s.status === 'running' ? 'Running…' : '—');
+      return `
+        <tr ${hasErr ? `onclick="toggleErr('ov-${s.id}')" style="cursor:pointer"` : ''}>
+          <td><span class="badge ${typeBadge}">${typeLabel}</span></td>
+          <td>${esc(s.target_name || s.target_id)}</td>
+          <td>${s.total_found ?? 0}</td>
+          <td><span class="badge b-${s.status}">${s.status}</span></td>
+          <td style="color:var(--muted);white-space:nowrap">${fmtDate(s.started_at)}</td>
+          <td style="color:var(--muted)">
+            ${hasErr
+              ? `<span id="ov-arr-${s.id}" style="color:var(--red);font-size:11px;margin-right:6px">▶</span>`
+              : ''}${duration}
+          </td>
+        </tr>
+        ${hasErr ? `
+        <tr id="ov-${s.id}" style="display:none">
+          <td colspan="6" style="padding:0 12px 10px">
+            <div style="padding:8px 12px;background:var(--red-dim);
+                        border:1px solid rgba(255,69,58,.2);border-radius:6px;
+                        font-size:12px;color:var(--red);font-family:'SF Mono',monospace">
+              ✗ ${esc(s.error_message)}
+            </div>
+          </td>
+        </tr>` : ''}
+      `;
+    }).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
+// ─── Flagged Players ─────────────────────────────────────────────────────────
+async function loadFlagged(page = 1) {
+  flaggedPage = Math.max(1, page);
+  const search = document.getElementById('fp-search').value.trim();
+  const source = document.getElementById('fp-source').value;
+
+  let url = `/admin/flagged?page=${flaggedPage}&limit=25`;
+  if (search) url += `&search=${encodeURIComponent(search)}`;
+  if (source) url += `&source=${encodeURIComponent(source)}`;
+
+  const tbody = document.getElementById('flagged-body');
+  tbody.innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';
+
+  try {
+    const d = await api(url);
+    flaggedPages = d.pagination?.pages || 1;
+
+    set('fp-page',  `${flaggedPage} / ${flaggedPages}`);
+    set('fp-total', `${d.pagination?.total ?? 0} total`);
+    document.getElementById('fp-prev').disabled = flaggedPage <= 1;
+    document.getElementById('fp-next').disabled = flaggedPage >= flaggedPages;
+
+    if (!d.players?.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No players found.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = d.players.map(p => `
+      <tr>
+        <td><code>${esc(p.roblox_id)}</code></td>
+        <td>${esc(p.roblox_username || '—')}</td>
+        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+            title="${esc(p.reason)}">${esc(p.reason)}</td>
+        <td><span class="badge ${srcBadge(p.source)}">${srcLabel(p.source)}</span></td>
+        <td style="white-space:nowrap;color:var(--muted)">${fmtDate(p.flagged_at)}</td>
+        <td><button class="btn btn-danger btn-sm" onclick="unflag('${esc(p.roblox_id)}')">Remove</button></td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
+function debouncedSearch() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => loadFlagged(1), 320);
+}
+
+async function unflag(id) {
+  if (!confirm(`Remove player ${id} from the flagged list?`)) return;
+  try {
+    await api(`/admin/flagged/${id}`, { method: 'DELETE' });
+    toast(`Player ${id} removed.`, 'success');
+    loadFlagged(flaggedPage);
+    loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function manualFlag() {
+  const id     = document.getElementById('mf-id').value.trim();
+  const user   = document.getElementById('mf-user').value.trim();
+  const reason = document.getElementById('mf-reason').value.trim();
+  if (!id) { toast('Roblox ID is required.', 'error'); return; }
+
+  try {
+    await api('/admin/flagged', {
+      method: 'POST',
+      body: JSON.stringify({ robloxId: id, username: user || undefined, reason: reason || undefined }),
+    });
+    document.getElementById('mf-id').value     = '';
+    document.getElementById('mf-user').value   = '';
+    document.getElementById('mf-reason').value = '';
+    toast('Player flagged.', 'success');
+    loadFlagged(1);
+    loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deduplicateFlagged() {
+  if (!confirm('Remove duplicate usernames from the flagged list?\nFor each duplicate username, the most recently flagged entry is kept.')) return;
+  try {
+    const d = await api('/admin/flagged/deduplicate', { method: 'POST' });
+    if (d.removed === 0) {
+      toast('No duplicates found.', 'info');
+    } else {
+      toast(`Removed ${d.removed} duplicate entr${d.removed === 1 ? 'y' : 'ies'}.`, 'success');
+      loadFlagged(1);
+      loadStats();
+    }
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ─── Discord Flagged ─────────────────────────────────────────────────────────
+async function loadDiscordFlagged(page = 1) {
+  discordPage = Math.max(1, page);
+  const search = document.getElementById('df-search').value.trim();
+
+  let url = `/admin/discord-flagged?page=${discordPage}&limit=25`;
+  if (search) url += `&search=${encodeURIComponent(search)}`;
+
+  const tbody = document.getElementById('discord-body');
+  tbody.innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';
+
+  try {
+    const d = await api(url);
+    discordPages = d.pagination?.pages || 1;
+
+    set('df-page',  `${discordPage} / ${discordPages}`);
+    set('df-total', `${d.pagination?.total ?? 0} total`);
+    document.getElementById('df-prev').disabled = discordPage <= 1;
+    document.getElementById('df-next').disabled = discordPage >= discordPages;
+
+    if (!d.members?.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No Discord members flagged yet.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = d.members.map(m => `
+      <tr>
+        <td><code>${esc(m.discord_id)}</code></td>
+        <td>${esc(m.discord_username || '—')}</td>
+        <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)"
+            title="${esc(m.notes)}">${esc(m.notes || '—')}</td>
+        <td style="color:var(--muted)">${esc(m.server_name || '—')}</td>
+        <td style="white-space:nowrap;color:var(--muted)">${fmtDate(m.flagged_at)}</td>
+        <td><button class="btn btn-danger btn-sm" onclick="unflagDiscord('${esc(m.discord_id)}')">Remove</button></td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
+function debouncedDiscordSearch() {
+  clearTimeout(discordTimer);
+  discordTimer = setTimeout(() => loadDiscordFlagged(1), 320);
+}
+
+async function manualFlagDiscord() {
+  const id    = document.getElementById('df-id').value.trim();
+  const user  = document.getElementById('df-user').value.trim();
+  const notes = document.getElementById('df-notes').value.trim();
+  if (!id) { toast('Discord ID is required.', 'error'); return; }
+
+  try {
+    await api('/admin/discord-flagged', {
+      method: 'POST',
+      body: JSON.stringify({ discordId: id, username: user || undefined, notes: notes || undefined }),
+    });
+    document.getElementById('df-id').value    = '';
+    document.getElementById('df-user').value  = '';
+    document.getElementById('df-notes').value = '';
+    toast('Discord member flagged.', 'success');
+    loadDiscordFlagged(1);
+    loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function unflagDiscord(id) {
+  if (!confirm(`Remove Discord member ${id} from the flagged list?`)) return;
+  try {
+    await api(`/admin/discord-flagged/${id}`, { method: 'DELETE' });
+    toast(`Discord member ${id} removed.`, 'success');
+    loadDiscordFlagged(discordPage);
+    loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ─── Scan ────────────────────────────────────────────────────────────────────
+function toggleCookieInput() {
+  const checked = document.getElementById('sg-use-cookie').checked;
+  document.getElementById('sg-cookie-wrap').style.display = checked ? 'block' : 'none';
+  if (!checked) document.getElementById('sg-cookie').value = '';
+}
+
+async function scanGroup() {
+  const id        = document.getElementById('sg-id').value.trim();
+  const reason    = document.getElementById('sg-reason').value.trim();
+  const useCookie = document.getElementById('sg-use-cookie').checked;
+  const cookie    = useCookie ? document.getElementById('sg-cookie').value.trim() : '';
+  const btn       = document.getElementById('sg-btn');
+
+  if (!id) { toast('Enter a group ID.', 'error'); return; }
+  if (useCookie && !cookie) { toast('Enter your Roblox cookie or uncheck the option.', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Starting…';
+  try {
+    const body = { groupId: id, reason };
+    if (cookie) body.cookie = cookie;
+
+    await api('/admin/scan/group', { method: 'POST', body: JSON.stringify(body) });
+    document.getElementById('sg-id').value     = '';
+    document.getElementById('sg-reason').value = '';
+    document.getElementById('sg-cookie').value = '';
+    document.getElementById('sg-use-cookie').checked = false;
+    toggleCookieInput();
+    toast(`Group ${id} scan started${cookie ? ' (with cookie)' : ''}! Check Scan Logs for status.`, 'success');
+    loadGroups();
+    loadScanLogs(1);
+  } catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; btn.textContent = 'Start Scan'; }
+}
+
+async function scanDiscord() {
+  const inv = document.getElementById('sd-invite').value.trim();
+  const btn = document.getElementById('sd-btn');
+  if (!inv) { toast('Enter an invite URL or code.', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Starting…';
+  try {
+    await api('/admin/scan/discord', { method: 'POST', body: JSON.stringify({ invite: inv }) });
+    document.getElementById('sd-invite').value = '';
+    toast('Discord scan started! Check Overview for status.', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; btn.textContent = 'Start Scan'; }
+}
+
+async function rescanAll() {
+  if (!confirm('Trigger an immediate rescan of all watched groups?')) return;
+  try {
+    await api('/admin/scan/rescan-all', { method: 'POST' });
+    toast('Rescan started for all watched groups.', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function massFlag() {
+  const raw    = document.getElementById('bulk-entries').value;
+  const reason = document.getElementById('bulk-reason').value.trim();
+  const btn    = document.getElementById('bulk-btn');
+  const result = document.getElementById('bulk-result');
+
+  const entries = raw.split('\n').map(s => s.trim()).filter(Boolean);
+  if (!entries.length) { toast('Enter at least one username or ID.', 'error'); return; }
+  if (!reason)         { toast('Enter a reason.', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Flagging…';
+  result.innerHTML = '<span style="color:var(--muted);font-size:13px">Processing…</span>';
+
+  try {
+    const d = await api('/admin/flagged/mass', {
+      method: 'POST',
+      body: JSON.stringify({ entries, reason }),
+    });
+    const notFoundHtml = d.notFound?.length
+      ? `<div style="margin-top:8px;font-size:12.5px;color:var(--yellow)">
+           Not found on Roblox: ${d.notFound.map(u => esc(u)).join(', ')}
+         </div>`
+      : '';
+    result.innerHTML = `
+      <div style="padding:10px 12px;background:var(--green-dim);
+                  border:1px solid rgba(50,215,75,.2);border-radius:8px;font-size:13px">
+        <span style="color:var(--green);font-weight:600">✓ ${d.flagged} players flagged</span>
+        <span style="color:var(--muted);margin-left:8px">of ${d.total} submitted</span>
+      </div>${notFoundHtml}`;
+    document.getElementById('bulk-entries').value = '';
+    loadFlagged(1); loadStats();
+  } catch (e) {
+    result.innerHTML = `<span style="color:var(--red);font-size:12.5px">${esc(e.message)}</span>`;
+  } finally {
+    btn.disabled = false; btn.textContent = '⚑ Flag All';
+  }
+}
+
+async function loadGroups() {
+  const tbody = document.getElementById('groups-body');
+  try {
+    const d = await api('/admin/groups');
+    if (!d.groups?.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No groups watched yet. Scan a group above to add it.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = d.groups.map(g => `
+      <tr>
+        <td><code>${esc(g.group_id)}</code></td>
+        <td>${esc(g.group_name || '—')}</td>
+        <td style="color:var(--muted)">${esc(g.scan_reason || '—')}</td>
+        <td>${g.member_count ?? 0}</td>
+        <td style="color:var(--muted);white-space:nowrap">${g.last_scanned ? fmtDate(g.last_scanned) : 'Never'}</td>
+        <td>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="checkbox" ${g.auto_rescan ? 'checked' : ''}
+              onchange="toggleRescan('${esc(g.group_id)}', this.checked)" />
+            <span style="color:var(--muted)">Auto</span>
+          </label>
+        </td>
+        <td><button class="btn btn-danger btn-sm" onclick="removeGroup('${esc(g.group_id)}')">Remove</button></td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
+async function toggleRescan(groupId, enabled) {
+  try {
+    await api(`/admin/groups/${groupId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ autoRescan: enabled }),
+    });
+    toast(`Auto-rescan ${enabled ? 'enabled' : 'disabled'}.`, 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function removeGroup(groupId) {
+  if (!confirm(`Remove group ${groupId} from the watch list?\nFlagged players will NOT be removed.`)) return;
+  try {
+    await api(`/admin/groups/${groupId}`, { method: 'DELETE' });
+    toast(`Group ${groupId} removed.`, 'success');
+    loadGroups(); loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ─── Auto-Discovery ──────────────────────────────────────────────────────────
+async function loadDiscoverySettings() {
+  try {
+    const d = await api('/admin/discovery/settings');
+    document.getElementById('disc-enabled').checked = d.enabled;
+    document.getElementById('disc-status').textContent = d.enabled ? 'Enabled' : 'Disabled';
+    document.getElementById('disc-status').style.color = d.enabled ? 'var(--green)' : 'var(--muted)';
+    document.getElementById('disc-risk').value   = d.riskThreshold ?? 25;
+    document.getElementById('disc-sample').value = d.sampleSize ?? 15;
+    document.getElementById('disc-cron').textContent = `Scheduled: ${d.cronExpression || 'daily 3 AM'}`;
+  } catch (e) {
+    console.error('Failed to load discovery settings', e);
+  }
+}
+
+async function toggleDiscovery(enabled) {
+  try {
+    await api('/admin/discovery/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
+    });
+    document.getElementById('disc-status').textContent = enabled ? 'Enabled' : 'Disabled';
+    document.getElementById('disc-status').style.color = enabled ? 'var(--green)' : 'var(--muted)';
+    toast(`Auto-discovery ${enabled ? 'enabled' : 'disabled'}.`, 'success');
+  } catch (e) {
+    toast(e.message, 'error');
+    document.getElementById('disc-enabled').checked = !enabled;
+  }
+}
+
+async function saveDiscoverySettings() {
+  const risk   = parseInt(document.getElementById('disc-risk').value) || 25;
+  const sample = parseInt(document.getElementById('disc-sample').value) || 15;
+
+  try {
+    await api('/admin/discovery/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ riskThreshold: risk, sampleSize: sample }),
+    });
+    toast('Settings saved.', 'success');
+    loadDiscoverySettings();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function runDiscoveryNow() {
+  const btn = document.getElementById('disc-run-btn');
+  btn.disabled = true;
+  btn.textContent = 'Starting…';
+
+  try {
+    await api('/admin/discovery/run', { method: 'POST' });
+    toast('Discovery run started! Check Scan Logs for progress.', 'success');
+    loadScanLogs(1);
+  } catch (e) { toast(e.message, 'error'); }
+  finally {
+    btn.disabled = false;
+    btn.textContent = 'Run Now';
+  }
+}
+
+// ─── API Keys ─────────────────────────────────────────────────────────────────
+async function loadKeys() {
+  const tbody = document.getElementById('keys-body');
+  try {
+    const d = await api('/admin/apikeys');
+    if (!d.keys?.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No API keys yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = d.keys.map(k => `
+      <tr>
+        <td>${esc(k.name)}</td>
+        <td>${esc(k.owner || '—')}</td>
+        <td>${k.request_count ?? 0}</td>
+        <td style="color:var(--muted);white-space:nowrap">${k.last_used ? fmtDate(k.last_used) : 'Never'}</td>
+        <td>${k.is_admin ? '<span class="badge b-admin">Admin</span>' : '<span style="color:var(--muted)">Game</span>'}</td>
+        <td><button class="btn btn-danger btn-sm" onclick="deactivateKey(${k.id}, '${esc(k.name)}')">Deactivate</button></td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
+async function createKey() {
+  const name  = document.getElementById('nk-name').value.trim();
+  const owner = document.getElementById('nk-owner').value.trim();
+  if (!name) { toast('Key name is required.', 'error'); return; }
+
+  try {
+    const d = await api('/admin/apikeys', {
+      method: 'POST',
+      body: JSON.stringify({ name, owner: owner || undefined }),
+    });
+    document.getElementById('nk-name').value  = '';
+    document.getElementById('nk-owner').value = '';
+
+    const reveal = document.getElementById('key-reveal');
+    document.getElementById('key-reveal-val').textContent = d.key;
+    reveal.style.display = 'block';
+    reveal.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    toast('Key created — save it now!', 'success');
+    loadKeys(); loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deactivateKey(id, name) {
+  if (!confirm(`Deactivate key "${name}"?`)) return;
+  try {
+    await api(`/admin/apikeys/${id}`, { method: 'DELETE' });
+    toast(`Key "${name}" deactivated.`, 'success');
+    loadKeys(); loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ─── Scan Logs ───────────────────────────────────────────────────────────────
+async function loadScanLogs(page = 1) {
+  scanLogPage = Math.max(1, page);
+  const status = document.getElementById('sl-filter')?.value ?? '';
+  let url = `/admin/scans?page=${scanLogPage}&limit=20`;
+  if (status) url += `&status=${encodeURIComponent(status)}`;
+
+  const tbody = document.getElementById('sl-body');
+  tbody.innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';
+
+  try {
+    const d = await api(url);
+    scanLogPages = d.pagination?.pages || 1;
+    set('sl-page',  `${scanLogPage} / ${scanLogPages}`);
+    set('sl-total', `${d.pagination?.total ?? 0} total`);
+    document.getElementById('sl-prev').disabled = scanLogPage <= 1;
+    document.getElementById('sl-next').disabled = scanLogPage >= scanLogPages;
+
+    if (!d.scans?.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No scans found.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = d.scans.map(s => {
+      const failed    = s.status === 'failed';
+      const hasErr    = failed && s.error_message;
+      const { label: typeLabel, badge: typeBadge } = scanTypeMeta(s.scan_type);
+      const duration  = s.completed_at
+        ? fmtDuration(s.started_at, s.completed_at)
+        : (s.status === 'running' ? 'Running…' : '—');
+      return `
+        <tr ${hasErr ? `onclick="toggleErr('sl-${s.id}')" style="cursor:pointer"` : ''}>
+          <td><span class="badge ${typeBadge}">${typeLabel}</span></td>
+          <td>${esc(s.target_name || s.target_id)}</td>
+          <td>${s.total_found ?? 0}</td>
+          <td><span class="badge b-${s.status}">${s.status}</span></td>
+          <td style="color:var(--muted);white-space:nowrap">${fmtDate(s.started_at)}</td>
+          <td style="color:var(--muted)">
+            ${hasErr
+              ? `<span id="sl-arr-${s.id}" style="color:var(--red);font-size:11px;margin-right:6px">▶</span>`
+              : ''}${duration}
+          </td>
+        </tr>
+        ${hasErr ? `
+        <tr id="sl-${s.id}" style="display:none">
+          <td colspan="6" style="padding:0 12px 10px">
+            <div style="padding:8px 12px;background:var(--red-dim);
+                        border:1px solid rgba(255,69,58,.2);border-radius:6px;
+                        font-size:12px;color:var(--red);font-family:'SF Mono',monospace">
+              ✗ ${esc(s.error_message)}
+            </div>
+          </td>
+        </tr>` : ''}
+      `;
+    }).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+  }
+}
+
+// ─── Lookup ──────────────────────────────────────────────────────────────────
+async function doLookup() {
+  const raw = document.getElementById('lu-id').value.trim();
+  const btn = document.getElementById('lu-btn');
+  const box = document.getElementById('lu-results');
+
+  if (!raw) { toast('Enter a username or ID.', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Loading…';
+  box.innerHTML = '<div class="card"><div class="empty">Fetching data from Roblox…</div></div>';
+
+  try {
+    let id = raw;
+    if (!/^\d+$/.test(raw)) {
+      // Resolve username → ID first
+      const r = await api('/admin/lookup/resolve-usernames', {
+        method: 'POST',
+        body: JSON.stringify({ usernames: [raw] }),
+      });
+      if (!r.resolved?.length) {
+        box.innerHTML = `<div class="card"><div class="empty">Username "${esc(raw)}" not found on Roblox.</div></div>`;
+        return;
+      }
+      id = r.resolved[0].userId;
+    }
+    const d = await api(`/admin/lookup/${id}`);
+    renderLookup(d, box);
+  } catch (e) {
+    box.innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Look Up';
+  }
+}
+
+function toggleGrCookie() {
+  const checked = document.getElementById('gr-use-cookie').checked;
+  document.getElementById('gr-cookie-wrap').style.display = checked ? 'block' : 'none';
+  if (!checked) document.getElementById('gr-cookie').value = '';
+}
+
+async function analyzeGroup() {
+  const id        = document.getElementById('gr-id').value.trim();
+  const roleId    = document.getElementById('gr-role').value;
+  const useCookie = document.getElementById('gr-use-cookie').checked;
+  const cookie    = useCookie ? document.getElementById('gr-cookie').value.trim() : '';
+  const btn       = document.getElementById('gr-btn');
+  const box       = document.getElementById('gr-results');
+
+  if (!id) { toast('Enter a group ID.', 'error'); return; }
+  if (useCookie && !cookie) { toast('Enter your Roblox cookie or uncheck the option.', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Analyzing…';
+  box.innerHTML = `
+    <div class="card">
+      <div style="color:var(--muted);font-size:13px">
+        Fetching members and cross-referencing… this may take a while for large groups.
+      </div>
+    </div>`;
+
+  try {
+    const body = { groupId: id };
+    if (roleId) body.roleId = parseInt(roleId);
+    if (cookie) body.cookie = cookie;
+
+    const d = await api('/admin/lookup/group-risk', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+
+    // Populate role dropdown
+    const roleSelect = document.getElementById('gr-role');
+    const currentRole = roleSelect.value;
+    roleSelect.innerHTML = '<option value="">All Roles</option>' +
+      (d.roles || []).map(r =>
+        `<option value="${r.id}" ${r.id == currentRole ? 'selected' : ''}>${esc(r.name)} (${r.memberCount})</option>`
+      ).join('');
+
+    const riskColors = {
+      'Low':       'var(--green)',
+      'Moderate':  'var(--yellow)',
+      'High':      'var(--red)',
+      'Very High': 'var(--red)',
+    };
+    const col = riskColors[d.risk] ?? 'var(--muted)';
+
+    const roleFilterText = d.filteredByRole
+      ? `<span style="color:var(--accent)"> · filtered by role</span>`
+      : '';
+
+    const flaggedHtml = d.flaggedMembers?.length
+      ? `<div style="margin-top:16px">
+           <div style="font-size:11px;color:var(--muted);font-weight:600;
+                       text-transform:uppercase;letter-spacing:.7px;margin-bottom:8px">
+             Flagged members (${d.flaggedMembers.length})
+           </div>
+           <div class="tbl-wrap" style="max-height:400px;overflow-y:auto">
+             <table>
+               <thead><tr><th>ID</th><th>Username</th><th>Role</th><th>Reason</th></tr></thead>
+               <tbody>
+                 ${d.flaggedMembers.map(m => `
+                   <tr>
+                     <td><code>${esc(m.roblox_id)}</code></td>
+                     <td>${esc(m.roblox_username || '—')}</td>
+                     <td style="color:var(--muted)">${esc(m.roleName || '—')}</td>
+                     <td style="color:var(--muted)">${esc(m.reason)}</td>
+                   </tr>`).join('')}
+               </tbody>
+             </table>
+           </div>
+         </div>`
+      : '';
+
+    box.innerHTML = `
+      <div class="card">
+        <div style="display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap">
+
+          <div style="text-align:center;flex-shrink:0">
+            <div style="font-size:52px;font-weight:800;line-height:1;
+                        color:${col};letter-spacing:-2px">${d.percentage}%</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:4px">members flagged</div>
+          </div>
+
+          <div style="flex:1;min-width:180px">
+            <div style="font-size:16px;font-weight:700;margin-bottom:6px;letter-spacing:-.2px">
+              ${esc(d.groupName)}
+            </div>
+            <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px">
+              ${d.flaggedCount} of ${d.scannedMembers} members are flagged${roleFilterText}
+              ${d.totalMemberCount != null
+                ? `<span style="color:var(--muted)"> · ${d.totalMemberCount.toLocaleString()} total in group</span>`
+                : ''}
+            </div>
+            <span style="display:inline-block;padding:5px 14px;
+                         background:${col}1a;border:1px solid ${col}44;
+                         border-radius:6px;font-size:12.5px;font-weight:700;color:${col}">
+              ${d.risk} Risk
+            </span>
+          </div>
+
+        </div>
+
+        <!-- progress bar -->
+        <div style="margin-top:16px;background:var(--surface2);border-radius:4px;height:7px;overflow:hidden">
+          <div style="width:${Math.min(d.percentage, 100)}%;height:100%;
+                      background:${col};border-radius:4px;transition:width .5s ease"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;
+                    color:var(--muted);margin-top:5px">
+          <span>0% — Low</span>
+          <span>5% — Moderate</span>
+          <span>20% — High</span>
+          <span>40% — Very High</span>
+        </div>
+
+        ${flaggedHtml}
+      </div>`;
+
+  } catch (e) {
+    box.innerHTML = `<div class="card"><div class="empty" style="color:var(--red)">${esc(e.message)}</div></div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Analyze';
+  }
+}
+
+async function flagFromLookup(userId, username) {
+  const reasonEl = document.getElementById('lu-flag-reason');
+  const reason   = reasonEl?.value.trim();
+  if (!reason) { toast('Enter a reason before flagging.', 'error'); return; }
+
+  try {
+    await api('/admin/flagged', {
+      method: 'POST',
+      body: JSON.stringify({ robloxId: userId, username, reason }),
+    });
+    toast(`${username} flagged.`, 'success');
+    doLookup();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function unflagFromLookup(userId) {
+  if (!confirm('Remove flag from this player?')) return;
+  try {
+    await api(`/admin/flagged/${userId}`, { method: 'DELETE' });
+    toast('Flag removed.', 'success');
+    doLookup();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function presenceLabel(t) {
+  return (['Offline','Online','In Game','In Studio'])[t] ?? 'Unknown';
+}
+function presenceColor(t) {
+  return ([null,'var(--green)','var(--accent)','var(--yellow)'])[t] ?? null;
+}
+
+function renderLookup(d, box) {
+  const { user, isFlagged, flagInfo, friends, groups } = d;
+  const pc = presenceColor(user.presenceType ?? 0);
+  const pl = presenceLabel(user.presenceType ?? 0);
+  const flaggedFriends = friends.list.filter(f => f.isFlagged);
+  const watchedGroups  = groups.filter(g => g.isWatched);
+
+  // Calculate friend risk
+  const friendRiskPct = friends.total > 0 ? Math.round((flaggedFriends.length / friends.total) * 100) : 0;
+  const friendRiskLevel = friendRiskPct >= 20 ? 'high' : friendRiskPct >= 5 ? 'medium' : 'low';
+
+  // Sort: flagged / watched first
+  const sortedFriends = [...friends.list].sort((a,b) => b.isFlagged - a.isFlagged);
+  const sortedGroups  = [...groups].sort((a,b) => b.isWatched - a.isWatched);
+
+  const avatar = user.avatarUrl
+    ? `<img src="${esc(user.avatarUrl)}" alt="avatar"
+            style="width:80px;height:80px;border-radius:12px;border:1px solid var(--border);flex-shrink:0" />`
+    : '';
+
+  const descHtml = user.description
+    ? `<div style="margin-top:10px;font-size:12.5px;color:var(--text-2);
+                   background:var(--surface2);border:1px solid var(--border);
+                   border-radius:8px;padding:10px 12px;white-space:pre-wrap;
+                   max-height:80px;overflow-y:auto">${esc(user.description)}</div>`
+    : '';
+
+  const flagBanner = isFlagged
+    ? `<div style="margin-top:10px;padding:10px 12px;background:var(--red-dim);
+                   border:1px solid rgba(255,69,58,.2);border-radius:8px;font-size:12.5px;
+                   display:flex;align-items:center;justify-content:space-between;gap:12px">
+         <div>
+           <span style="color:var(--red);font-weight:600">Flagged:</span>
+           <span style="color:var(--text-2)"> ${esc(flagInfo.reason)}</span>
+         </div>
+         <button class="btn btn-ghost btn-sm" style="flex-shrink:0"
+                 onclick="unflagFromLookup('${esc(user.id)}')">Remove Flag</button>
+       </div>`
+    : `<div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+         <input type="text" id="lu-flag-reason"
+                placeholder="Flag reason… (e.g. NSFW/Condo member)"
+                style="flex:1;max-width:340px" />
+         <button class="btn btn-danger btn-sm"
+                 onclick="flagFromLookup('${esc(user.id)}', '${esc(user.username)}')">⚑ Flag</button>
+       </div>`;
+
+  const friendRows = sortedFriends.length === 0
+    ? `<tr><td colspan="3" class="empty">No friends or list is private.</td></tr>`
+    : sortedFriends.map(f => `
+        <tr>
+          <td><code>${esc(f.id)}</code></td>
+          <td>${esc(f.displayName)} <span style="color:var(--muted)">@${esc(f.username)}</span></td>
+          <td>
+            ${f.isFlagged
+              ? `<span class="badge b-failed">Flagged</span>
+                 <span style="color:var(--muted);font-size:11.5px;margin-left:6px">${esc(f.flagReason ?? '')}</span>`
+              : `<span style="color:var(--muted)">Clean</span>`}
+          </td>
+        </tr>`).join('');
+
+  const groupRows = sortedGroups.length === 0
+    ? `<tr><td colspan="4" class="empty">No groups.</td></tr>`
+    : sortedGroups.map(g => `
+        <tr>
+          <td>
+            <div style="display:flex;align-items:center;gap:8px">
+              ${g.isWatched ? '<span class="badge b-failed">Watched</span>' : ''}
+              <span>${esc(g.name)}</span>
+            </div>
+          </td>
+          <td><code>${esc(g.id)}</code></td>
+          <td style="color:var(--muted)">${esc(g.role)}</td>
+          <td style="color:var(--muted)">${g.memberCount != null ? g.memberCount.toLocaleString() : '—'}</td>
+        </tr>`).join('');
+
+  box.innerHTML = `
+    <div class="card">
+      <div style="display:flex;gap:18px;align-items:flex-start">
+        ${avatar}
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+            <span style="font-size:18px;font-weight:700;letter-spacing:-.3px">${esc(user.displayName)}</span>
+            <span style="color:var(--muted);font-size:13px">@${esc(user.username)}</span>
+            ${user.hasVerifiedBadge ? '<span class="badge b-group">✓ Verified</span>' : ''}
+            ${isFlagged ? '<span class="badge b-failed">⚑ Flagged</span>' : ''}
+            ${user.isBanned ? '<span class="badge b-failed">Banned</span>' : ''}
+          </div>
+          <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:4px">
+            <span>ID: <code>${esc(user.id)}</code></span>
+            <span>Joined: ${fmtDate(user.created)}</span>
+            <span style="${pc ? 'color:'+pc : ''}">${pl}</span>
+            ${user.lastLocation ? `<span style="color:var(--muted)">📍 ${esc(user.lastLocation)}</span>` : ''}
+          </div>
+          ${descHtml}
+          ${flagBanner}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title" style="display:flex;align-items:center;gap:10px">
+        Friends
+        <span style="color:var(--muted);font-weight:400;font-size:13px">${friends.total}</span>
+        ${flaggedFriends.length > 0
+          ? `<span class="badge b-failed">${flaggedFriends.length} flagged</span>` : ''}
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Username</th><th>Status</th></tr></thead>
+          <tbody>${friendRows}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title" style="display:flex;align-items:center;gap:10px">
+        Groups
+        <span style="color:var(--muted);font-weight:400;font-size:13px">${groups.length}</span>
+        ${watchedGroups.length > 0
+          ? `<span class="badge b-failed">${watchedGroups.length} watched</span>` : ''}
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>ID</th><th>Role</th><th>Members</th></tr></thead>
+          <tbody>${groupRows}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+// ─── Toast ───────────────────────────────────────────────────────────────────
+function toast(msg, type = 'info') {
+  const el = document.createElement('div');
+  el.className = `toast t-${type}`;
+  el.textContent = msg;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+function set(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = val;
+}
+
+function esc(s) {
+  return String(s ?? '')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function fmtDuration(start, end) {
+  try {
+    const ms = new Date(end) - new Date(start);
+    if (ms < 0) return '—';
+    const s = Math.floor(ms / 1000);
+    if (s < 60)   return `${s}s`;
+    if (s < 3600) return `${Math.floor(s/60)}m ${s%60}s`;
+    return `${Math.floor(s/3600)}h ${Math.floor((s%3600)/60)}m`;
+  } catch { return '—'; }
+}
+
+function fmtDate(s) {
+  if (!s) return '—';
+  try {
+    const d = new Date(s.includes('T') ? s : s + 'Z');
+    return d.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+  } catch { return s; }
+}
+
+function srcBadge(s) {
+  if (s === 'roblox_group')   return 'b-group';
+  if (s === 'discord_server') return 'b-discord';
+  if (s === 'friend_chain')   return 'b-pending';
+  return 'b-manual';
+}
+function srcLabel(s) {
+  if (s === 'roblox_group')   return 'Group';
+  if (s === 'discord_server') return 'Discord';
+  if (s === 'friend_chain')   return 'Friends';
+  return 'Manual';
+}
+function scanTypeMeta(t) {
+  if (t === 'roblox_group')   return { label: 'Roblox',    badge: 'b-group' };
+  if (t === 'discord_server') return { label: 'Discord',   badge: 'b-discord' };
+  if (t === 'auto_discovery') return { label: 'Discovery', badge: 'b-pending' };
+  return { label: t || 'Unknown', badge: 'b-manual' };
+}
+
+// ─── Boot ────────────────────────────────────────────────────────────────────
+const saved = localStorage.getItem('ts_key');
+if (saved) {
+  document.getElementById('key-input').value = saved;
+  ADMIN_KEY = saved;
+  connect();
+}
+</script>
+</body>
+</html>
