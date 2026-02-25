@@ -674,19 +674,15 @@
             Automatically crawls flagged players' groups and friend networks to discover new targets.
           </p>
           <div class="form-row" style="margin-bottom:14px">
-            <div class="fg" style="max-width:120px">
+            <div class="fg" style="max-width:140px">
               <label>Risk Threshold %</label>
               <input type="text" id="disc-risk" placeholder="25" />
             </div>
-            <div class="fg" style="max-width:120px">
-              <label>Friend Threshold</label>
-              <input type="text" id="disc-friend" placeholder="3" />
+            <div class="fg" style="max-width:140px">
+              <label>Players to Check</label>
+              <input type="text" id="disc-sample" placeholder="15" />
             </div>
-            <div class="fg" style="max-width:120px">
-              <label>Sample Size</label>
-              <input type="text" id="disc-sample" placeholder="50" />
-            </div>
-            <button class="btn btn-ghost" style="flex-shrink:0" onclick="saveDiscoverySettings()">Save Settings</button>
+            <button class="btn btn-ghost" style="flex-shrink:0" onclick="saveDiscoverySettings()">Save</button>
           </div>
           <div style="display:flex;gap:10px;align-items:center">
             <button class="btn btn-primary" id="disc-run-btn" onclick="runDiscoveryNow()">Run Now</button>
@@ -1334,9 +1330,8 @@ async function loadDiscoverySettings() {
     document.getElementById('disc-status').textContent = d.enabled ? 'Enabled' : 'Disabled';
     document.getElementById('disc-status').style.color = d.enabled ? 'var(--green)' : 'var(--muted)';
     document.getElementById('disc-risk').value   = d.riskThreshold ?? 25;
-    document.getElementById('disc-friend').value = d.friendThreshold ?? 3;
-    document.getElementById('disc-sample').value = d.sampleSize ?? 50;
-    document.getElementById('disc-cron').textContent = `Schedule: ${d.cronExpression || '0 3 * * *'}`;
+    document.getElementById('disc-sample').value = d.sampleSize ?? 15;
+    document.getElementById('disc-cron').textContent = `Scheduled: ${d.cronExpression || 'daily 3 AM'}`;
   } catch (e) {
     console.error('Failed to load discovery settings', e);
   }
@@ -1359,19 +1354,14 @@ async function toggleDiscovery(enabled) {
 
 async function saveDiscoverySettings() {
   const risk   = parseInt(document.getElementById('disc-risk').value) || 25;
-  const friend = parseInt(document.getElementById('disc-friend').value) || 3;
-  const sample = parseInt(document.getElementById('disc-sample').value) || 50;
+  const sample = parseInt(document.getElementById('disc-sample').value) || 15;
 
   try {
     await api('/admin/discovery/settings', {
       method: 'PATCH',
-      body: JSON.stringify({
-        riskThreshold:   risk,
-        friendThreshold: friend,
-        sampleSize:      sample,
-      }),
+      body: JSON.stringify({ riskThreshold: risk, sampleSize: sample }),
     });
-    toast('Discovery settings saved.', 'success');
+    toast('Settings saved.', 'success');
     loadDiscoverySettings();
   } catch (e) { toast(e.message, 'error'); }
 }

@@ -364,22 +364,19 @@ router.get('/scans', async (req, res, next) => {
 });
 
 // ─── Auto-Discovery ──────────────────────────────────────────────────────────
-const { runDiscovery, getSettings: getDiscoveryDefaults } = require('../services/autoDiscovery');
-const { runDiscoveryIfEnabled } = require('../services/scheduler');
+const { runDiscovery } = require('../services/autoDiscovery');
 
 // GET /admin/discovery/settings
 router.get('/discovery/settings', async (req, res, next) => {
   try {
     const rows = await db.getAll('SELECT key, value FROM discovery_settings');
     const settings = Object.fromEntries(rows.map(r => [r.key, r.value]));
-    const defaults = getDiscoveryDefaults();
 
     res.json({
-      enabled:         settings.enabled === 'true',
-      riskThreshold:   parseInt(settings.risk_threshold)   || defaults.riskThreshold,
-      friendThreshold: parseInt(settings.friend_threshold) || defaults.friendThreshold,
-      sampleSize:      parseInt(settings.sample_size)      || defaults.sampleSize,
-      cronExpression:  process.env.DISCOVERY_CRON || '0 3 * * *',
+      enabled:        settings.enabled === 'true',
+      riskThreshold:  parseInt(settings.risk_threshold) || 25,
+      sampleSize:     parseInt(settings.sample_size) || 15,
+      cronExpression: process.env.DISCOVERY_CRON || '0 3 * * *',
     });
   } catch (err) { next(err); }
 });
@@ -387,7 +384,7 @@ router.get('/discovery/settings', async (req, res, next) => {
 // PATCH /admin/discovery/settings
 router.patch('/discovery/settings', async (req, res, next) => {
   try {
-    const { enabled, riskThreshold, friendThreshold, sampleSize } = req.body;
+    const { enabled, riskThreshold, sampleSize } = req.body;
 
     if (enabled !== undefined) {
       await db.run(
@@ -402,15 +399,8 @@ router.patch('/discovery/settings', async (req, res, next) => {
         [String(val)]
       );
     }
-    if (friendThreshold !== undefined) {
-      const val = Math.max(2, Math.min(10, parseInt(friendThreshold) || 3));
-      await db.run(
-        "UPDATE discovery_settings SET value = $1, updated_at = NOW() WHERE key = 'friend_threshold'",
-        [String(val)]
-      );
-    }
     if (sampleSize !== undefined) {
-      const val = Math.max(10, Math.min(200, parseInt(sampleSize) || 50));
+      const val = Math.max(5, Math.min(50, parseInt(sampleSize) || 15));
       await db.run(
         "UPDATE discovery_settings SET value = $1, updated_at = NOW() WHERE key = 'sample_size'",
         [String(val)]
