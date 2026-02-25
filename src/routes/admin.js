@@ -114,9 +114,12 @@ router.post('/flagged/mass', async (req, res, next) => {
     const by            = req.apiKey?.name || 'admin';
     const trimmedReason = reason.trim();
 
+    // Clean entries: trim whitespace and remove leading @
+    const cleaned = entries.map(e => String(e).trim().replace(/^@/, '')).filter(Boolean);
+
     // Split into numeric IDs and usernames
-    const ids       = entries.filter(e =>  /^\d+$/.test(String(e).trim())).map(e => ({ userId: String(e).trim(), username: null }));
-    const usernames = entries.filter(e => !/^\d+$/.test(String(e).trim())).map(e => String(e).trim()).filter(Boolean);
+    const ids       = cleaned.filter(e =>  /^\d+$/.test(e)).map(e => ({ userId: e, username: null }));
+    const usernames = cleaned.filter(e => !/^\d+$/.test(e));
 
     // Resolve usernames → IDs via Roblox API (max 100 per request)
     let resolvedUsers = [];
