@@ -24,6 +24,98 @@ async function safe(fn) {
   try { return await fn(); } catch { return null; }
 }
 
+// POST /admin/lookup/group-risk
+// Body: { groupId: string }
+// Fetches up to 500 members, cross-references against flagged_players,
+// and returns a condo-likelihood percentage + risk level.
+router.post('/group-risk', async (req, res, next) => {
+  try {
+    const { groupId } = req.body;
+    if (!groupId || !/^\d+$/.test(String(groupId))) {
+      return res.status(400).json({ error: 'A valid numeric groupId is required' });
+    }
+
+    const SAMPLE_CAP  = 500;
+    const PAGE_SIZE   = 100;
+    const DELAY_MS    = 400;
+
+    // Fetch group info
+    let groupName = String(groupId);
+    let totalMemberCount = null;
+    try {
+      const infoRes = await axios.get(
+        `${API.groups}/v1/groups/${groupId}`,
+        { timeout: 8_000 }
+      );
+      groupName        = infoRes.data.name;
+      totalMemberCount = infoRes.data.memberCount ?? null;
+    } catch (e) {
+      const s = e.response?.status;
+      if (s === 404 || s === 400) return res.status(404).json({ error: `Group ${groupId} not found on Roblox` });
+    }
+
+    // Page through members up to SAMPLE_CAP
+    const memberIds = [];
+    let cursor      = '';
+
+    do {
+      const url = `${API.groups}/v1/groups/${groupId}/users?limit=${PAGE_SIZE}`
+                + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
+      let pageRes;
+      try {
+        pageRes = await axios.get(url, { timeout: 12_000 });
+      } catch (e) {
+        const s = e.response?.status;
+        if (s === 403) return res.status(403).json({ error: `Group ${groupId} member list is private` });
+        if (s === 404) return res.status(404).json({ error: `Group ${groupId} not found` });
+        throw e;
+      }
+
+      for (const entry of pageRes.data.data) {
+        memberIds.push(String(entry.user.userId));
+      }
+      cursor = pageRes.data.nextPageCursor || '';
+      if (memberIds.length < SAMPLE_CAP && cursor) {
+        await new Promise(r => setTimeout(r, DELAY_MS));
+      }
+    } while (cursor && memberIds.length < SAMPLE_CAP);
+
+    const isSample = !!cursor || memberIds.length === SAMPLE_CAP;
+
+    // Cross-reference against DB
+    const flaggedRows = memberIds.length > 0
+      ? await db.getAll(
+          'SELECT roblox_id, roblox_username, reason FROM flagged_players WHERE roblox_id = ANY($1::text[])',
+          [memberIds]
+        )
+      : [];
+
+    const flaggedCount = flaggedRows.length;
+    const percentage   = memberIds.length > 0
+      ? Math.round((flaggedCount / memberIds.length) * 1000) / 10
+      : 0;
+
+    // Risk classification
+    let risk;
+    if      (percentage >= 40) risk = 'Very High';
+    else if (percentage >= 20) risk = 'High';
+    else if (percentage >= 5)  risk = 'Moderate';
+    else                       risk = 'Low';
+
+    res.json({
+      groupId:         String(groupId),
+      groupName,
+      totalMemberCount,
+      scannedMembers:  memberIds.length,
+      isSample,
+      flaggedCount,
+      percentage,
+      risk,
+      flaggedMembers:  flaggedRows.slice(0, 15),
+    });
+  } catch (err) { next(err); }
+});
+
 // POST /admin/lookup/resolve-usernames
 // Body: { usernames: string[] }
 router.post('/resolve-usernames', async (req, res, next) => {

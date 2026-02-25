@@ -727,17 +727,39 @@
 
       <!-- ── Lookup ───────────────────────────────────────────────────── -->
       <div class="tab" id="tab-lookup">
-        <div class="card">
-          <div class="card-title">Roblox User Lookup</div>
-          <div class="form-row">
-            <div class="fg" style="max-width:300px">
-              <label>Roblox User ID or Username</label>
-              <input type="text" id="lu-id" placeholder="e.g. 123456789 or PlayerName"
-                     onkeydown="if(event.key==='Enter')doLookup()" />
+
+        <div class="card-row">
+
+          <div class="card">
+            <div class="card-title">Roblox User Lookup</div>
+            <div class="form-row">
+              <div class="fg">
+                <label>User ID or Username</label>
+                <input type="text" id="lu-id" placeholder="e.g. 123456789 or PlayerName"
+                       onkeydown="if(event.key==='Enter')doLookup()" />
+              </div>
+              <button class="btn btn-primary" id="lu-btn" onclick="doLookup()">Look Up</button>
             </div>
-            <button class="btn btn-primary" id="lu-btn" onclick="doLookup()">Look Up</button>
           </div>
+
+          <div class="card">
+            <div class="card-title">Group Risk Analysis</div>
+            <div class="form-row">
+              <div class="fg">
+                <label>Group ID</label>
+                <input type="text" id="gr-id" placeholder="e.g. 12345678"
+                       onkeydown="if(event.key==='Enter')analyzeGroup()" />
+              </div>
+              <button class="btn btn-primary" id="gr-btn" onclick="analyzeGroup()">Analyze</button>
+            </div>
+            <p style="font-size:11.5px;color:var(--muted);margin-top:10px">
+              Scans up to 500 members and checks how many are in the flagged list.
+            </p>
+          </div>
+
         </div>
+
+        <div id="gr-results"></div>
         <div id="lu-results"></div>
       </div>
 
@@ -1404,6 +1426,112 @@ async function doLookup() {
     box.innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`;
   } finally {
     btn.disabled = false; btn.textContent = 'Look Up';
+  }
+}
+
+async function analyzeGroup() {
+  const id  = document.getElementById('gr-id').value.trim();
+  const btn = document.getElementById('gr-btn');
+  const box = document.getElementById('gr-results');
+
+  if (!id) { toast('Enter a group ID.', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Analyzing…';
+  box.innerHTML = `
+    <div class="card">
+      <div style="color:var(--muted);font-size:13px">
+        Fetching members and cross-referencing… this may take a few seconds.
+      </div>
+    </div>`;
+
+  try {
+    const d = await api('/admin/lookup/group-risk', {
+      method: 'POST',
+      body: JSON.stringify({ groupId: id }),
+    });
+
+    const riskColors = {
+      'Low':       'var(--green)',
+      'Moderate':  'var(--yellow)',
+      'High':      'var(--red)',
+      'Very High': 'var(--red)',
+    };
+    const col = riskColors[d.risk] ?? 'var(--muted)';
+
+    const flaggedHtml = d.flaggedMembers?.length
+      ? `<div style="margin-top:16px">
+           <div style="font-size:11px;color:var(--muted);font-weight:600;
+                       text-transform:uppercase;letter-spacing:.7px;margin-bottom:8px">
+             Flagged members found (${d.flaggedMembers.length} shown)
+           </div>
+           <div class="tbl-wrap">
+             <table>
+               <thead><tr><th>ID</th><th>Username</th><th>Reason</th></tr></thead>
+               <tbody>
+                 ${d.flaggedMembers.map(m => `
+                   <tr>
+                     <td><code>${esc(m.roblox_id)}</code></td>
+                     <td>${esc(m.roblox_username || '—')}</td>
+                     <td style="color:var(--muted)">${esc(m.reason)}</td>
+                   </tr>`).join('')}
+               </tbody>
+             </table>
+           </div>
+         </div>`
+      : '';
+
+    box.innerHTML = `
+      <div class="card">
+        <div style="display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap">
+
+          <div style="text-align:center;flex-shrink:0">
+            <div style="font-size:52px;font-weight:800;line-height:1;
+                        color:${col};letter-spacing:-2px">${d.percentage}%</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:4px">members flagged</div>
+          </div>
+
+          <div style="flex:1;min-width:180px">
+            <div style="font-size:16px;font-weight:700;margin-bottom:6px;letter-spacing:-.2px">
+              ${esc(d.groupName)}
+            </div>
+            <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px">
+              ${d.flaggedCount} of ${d.scannedMembers} scanned members are flagged
+              ${d.isSample
+                ? `<span style="color:var(--yellow)"> · sample of first ${d.scannedMembers}</span>`
+                : ''}
+              ${d.totalMemberCount != null
+                ? `<span style="color:var(--muted)"> · ${d.totalMemberCount.toLocaleString()} total members</span>`
+                : ''}
+            </div>
+            <span style="display:inline-block;padding:5px 14px;
+                         background:${col}1a;border:1px solid ${col}44;
+                         border-radius:6px;font-size:12.5px;font-weight:700;color:${col}">
+              ${d.risk} Risk
+            </span>
+          </div>
+
+        </div>
+
+        <!-- progress bar -->
+        <div style="margin-top:16px;background:var(--surface2);border-radius:4px;height:7px;overflow:hidden">
+          <div style="width:${Math.min(d.percentage, 100)}%;height:100%;
+                      background:${col};border-radius:4px;transition:width .5s ease"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;
+                    color:var(--muted);margin-top:5px">
+          <span>0% — Low</span>
+          <span>5% — Moderate</span>
+          <span>20% — High</span>
+          <span>40% — Very High</span>
+        </div>
+
+        ${flaggedHtml}
+      </div>`;
+
+  } catch (e) {
+    box.innerHTML = `<div class="card"><div class="empty" style="color:var(--red)">${esc(e.message)}</div></div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Analyze';
   }
 }
 
