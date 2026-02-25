@@ -165,6 +165,31 @@ router.post('/flagged/mass', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// POST /admin/flagged/deduplicate
+// Removes duplicate roblox_username entries, keeping the most recently flagged one per username.
+router.post('/flagged/deduplicate', async (req, res, next) => {
+  try {
+    const result = await db.run(`
+      DELETE FROM flagged_players
+      WHERE id IN (
+        SELECT id FROM (
+          SELECT id,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY LOWER(roblox_username)
+                   ORDER BY flagged_at DESC
+                 ) AS rn
+          FROM flagged_players
+          WHERE roblox_username IS NOT NULL
+        ) ranked
+        WHERE rn > 1
+      )
+    `);
+    const removed = result.rowCount ?? 0;
+    logger.info(`[Deduplicate] Removed ${removed} duplicate username entries`, { by: req.apiKey?.name });
+    res.json({ success: true, removed });
+  } catch (err) { next(err); }
+});
+
 router.delete('/flagged/:robloxId', async (req, res, next) => {
   try {
     const result = await db.run('DELETE FROM flagged_players WHERE roblox_id = $1', [req.params.robloxId]);

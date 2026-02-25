@@ -578,7 +578,10 @@
         </div>
 
         <div class="card">
-          <div class="card-title">Flagged Players</div>
+          <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
+            <span>Flagged Players</span>
+            <button class="btn btn-ghost btn-sm" onclick="deduplicateFlagged()">Clear Duplicates</button>
+          </div>
           <div class="toolbar">
             <input type="search" id="fp-search" placeholder="Search by ID or username…" oninput="debouncedSearch()" />
             <select id="fp-source" onchange="loadFlagged(1)">
@@ -1072,6 +1075,20 @@ async function manualFlag() {
     toast('Player flagged.', 'success');
     loadFlagged(1);
     loadStats();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deduplicateFlagged() {
+  if (!confirm('Remove duplicate usernames from the flagged list?\nFor each duplicate username, the most recently flagged entry is kept.')) return;
+  try {
+    const d = await api('/admin/flagged/deduplicate', { method: 'POST' });
+    if (d.removed === 0) {
+      toast('No duplicates found.', 'info');
+    } else {
+      toast(`Removed ${d.removed} duplicate entr${d.removed === 1 ? 'y' : 'ies'}.`, 'success');
+      loadFlagged(1);
+      loadStats();
+    }
   } catch (e) { toast(e.message, 'error'); }
 }
 
