@@ -87,7 +87,7 @@
     .tagline {
       font-size: clamp(16px, 2.5vw, 20px);
       color: var(--text-2);
-      max-width: 600px;
+      max-width: 550px;
       margin-bottom: 40px;
       position: relative;
       z-index: 1;
@@ -281,21 +281,86 @@
       font-size: 14px;
     }
 
-    /* CTA Section */
-    .cta-section {
+    /* Request Form */
+    .request-section {
       padding: 100px 20px;
+    }
+
+    .request-card {
+      max-width: 500px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 40px;
+    }
+
+    .request-card h2 {
+      font-size: 24px;
+      font-weight: 700;
+      margin-bottom: 8px;
       text-align: center;
     }
 
-    .cta-section h2 {
-      font-size: 32px;
-      font-weight: 700;
-      margin-bottom: 16px;
+    .request-card .subtitle {
+      color: var(--text-2);
+      text-align: center;
+      margin-bottom: 32px;
+      font-size: 14px;
     }
 
-    .cta-section p {
+    .form-group {
+      margin-bottom: 20px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
       color: var(--text-2);
-      margin-bottom: 32px;
+      margin-bottom: 8px;
+    }
+
+    .form-group input,
+    .form-group textarea {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      color: var(--text);
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .form-group input:focus,
+    .form-group textarea:focus {
+      border-color: var(--accent);
+    }
+
+    .form-group input::placeholder,
+    .form-group textarea::placeholder {
+      color: var(--muted);
+    }
+
+    .form-group textarea {
+      resize: vertical;
+      min-height: 100px;
+    }
+
+    .submit-btn {
+      width: 100%;
+      padding: 14px;
+      margin-top: 8px;
+    }
+
+    .form-note {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 16px;
     }
 
     /* Footer */
@@ -305,15 +370,6 @@
       border-top: 1px solid var(--border);
       color: var(--muted);
       font-size: 13px;
-    }
-
-    footer a {
-      color: var(--accent);
-      text-decoration: none;
-    }
-
-    footer a:hover {
-      text-decoration: underline;
     }
 
     /* Code block */
@@ -334,6 +390,36 @@
     .code-block .comment { color: var(--muted); }
     .code-block .keyword { color: var(--accent); }
     .code-block .string { color: var(--green); }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      padding: 14px 24px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 500;
+      z-index: 1000;
+      animation: slideIn 0.3s ease;
+    }
+
+    .toast.success {
+      background: #0d2218;
+      border: 1px solid rgba(50,215,75,.25);
+      color: var(--green);
+    }
+
+    .toast.error {
+      background: #250e0e;
+      border: 1px solid rgba(255,69,58,.25);
+      color: var(--red);
+    }
+
+    @keyframes slideIn {
+      from { transform: translateY(20px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
   </style>
 </head>
 <body>
@@ -345,82 +431,66 @@
     </div>
     <h1>Technified <span class="accent">Shield</span></h1>
     <p class="tagline">
-      Protect your Roblox games from NSFW and condo players with real-time player verification and automatic threat detection.
+      Schütze dein Roblox-Spiel vor NSFW- und Condo-Spielern mit Echtzeit-Überprüfung.
     </p>
     <div class="cta-buttons">
-      <a href="/admin.html" class="btn btn-primary">Admin Dashboard</a>
-      <a href="#features" class="btn btn-secondary">Learn More</a>
+      <a href="#request" class="btn btn-primary">API Key anfragen</a>
+      <a href="#features" class="btn btn-secondary">Mehr erfahren</a>
     </div>
 
     <div class="stats" id="stats">
       <div class="stat">
         <div class="stat-value" id="stat-players">—</div>
-        <div class="stat-label">Players Flagged</div>
+        <div class="stat-label">Spieler geflaggt</div>
       </div>
       <div class="stat">
         <div class="stat-value" id="stat-groups">—</div>
-        <div class="stat-label">Groups Watched</div>
+        <div class="stat-label">Gruppen überwacht</div>
       </div>
       <div class="stat">
         <div class="stat-value" id="stat-games">—</div>
-        <div class="stat-label">Games Protected</div>
+        <div class="stat-label">Spiele geschützt</div>
       </div>
     </div>
   </section>
 
   <!-- Features -->
   <section class="features" id="features">
-    <h2 class="section-title">Why Shield?</h2>
+    <h2 class="section-title">Was ist Shield?</h2>
     <p class="section-subtitle">
-      A complete moderation system built for Roblox developers who care about their community.
+      Ein Schutzsystem für Roblox-Entwickler, das von unserem Team verwaltet wird.
     </p>
 
     <div class="features-grid">
       <div class="feature-card">
         <div class="feature-icon">⚡</div>
-        <h3 class="feature-title">Real-Time Checks</h3>
+        <h3 class="feature-title">Echtzeit-Checks</h3>
         <p class="feature-desc">
-          Instantly verify players when they join your game. Flagged players are automatically kicked before they can cause harm.
-        </p>
-      </div>
-
-      <div class="feature-card">
-        <div class="feature-icon">🔍</div>
-        <h3 class="feature-title">Group Scanning</h3>
-        <p class="feature-desc">
-          Scan entire Roblox groups and automatically flag all members. Perfect for known condo communities.
-        </p>
-      </div>
-
-      <div class="feature-card">
-        <div class="feature-icon">🤖</div>
-        <h3 class="feature-title">Auto-Discovery</h3>
-        <p class="feature-desc">
-          Our system automatically discovers new threats by analyzing connections between flagged players.
-        </p>
-      </div>
-
-      <div class="feature-card">
-        <div class="feature-icon">📊</div>
-        <h3 class="feature-title">Risk Analysis</h3>
-        <p class="feature-desc">
-          Analyze any group's risk level by checking what percentage of members are already flagged.
-        </p>
-      </div>
-
-      <div class="feature-card">
-        <div class="feature-icon">🔑</div>
-        <h3 class="feature-title">API Access</h3>
-        <p class="feature-desc">
-          Simple REST API with dedicated keys for each of your games. Rate-limited and secure.
+          Jeder Spieler wird beim Beitreten sofort überprüft. Geflaggte Spieler werden automatisch gekickt.
         </p>
       </div>
 
       <div class="feature-card">
         <div class="feature-icon">🛡️</div>
-        <h3 class="feature-title">Shared Blacklist</h3>
+        <h3 class="feature-title">Von Admins verwaltet</h3>
         <p class="feature-desc">
-          One centralized database protects all your games. Flag once, protect everywhere.
+          Unser Team pflegt die Datenbank und flaggt bekannte NSFW/Condo-Spieler und Gruppen.
+        </p>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon">🔑</div>
+        <h3 class="feature-title">Einfache Integration</h3>
+        <p class="feature-desc">
+          Du bekommst einen API-Key und fügst ein simples Script in dein Spiel ein. Fertig.
+        </p>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon">🌐</div>
+        <h3 class="feature-title">Geteilte Datenbank</h3>
+        <p class="feature-desc">
+          Alle Shield-Nutzer profitieren von der gleichen Datenbank. Ein Flag schützt alle.
         </p>
       </div>
     </div>
@@ -428,33 +498,33 @@
 
   <!-- How It Works -->
   <section class="how-it-works">
-    <h2 class="section-title">How It Works</h2>
+    <h2 class="section-title">So funktioniert's</h2>
     <p class="section-subtitle">
-      Get started in under 5 minutes.
+      In wenigen Minuten einsatzbereit.
     </p>
 
     <div class="steps">
       <div class="step">
         <div class="step-num">1</div>
         <div class="step-content">
-          <h3>Get Your API Key</h3>
-          <p>Log in to the admin dashboard and create an API key for your game.</p>
+          <h3>API Key anfragen</h3>
+          <p>Fülle das Formular unten aus. Wir prüfen deine Anfrage und senden dir deinen Key.</p>
         </div>
       </div>
 
       <div class="step">
         <div class="step-num">2</div>
         <div class="step-content">
-          <h3>Add the Script</h3>
-          <p>Drop our ModuleScript into your game and configure your API key.</p>
+          <h3>Script einbinden</h3>
+          <p>Füge unser ModuleScript in dein Spiel ein und konfiguriere deinen API-Key.</p>
         </div>
       </div>
 
       <div class="step">
         <div class="step-num">3</div>
         <div class="step-content">
-          <h3>You're Protected</h3>
-          <p>Every player that joins is automatically checked against the database. Flagged players get kicked instantly.</p>
+          <h3>Geschützt</h3>
+          <p>Ab sofort werden alle beitretenden Spieler automatisch gegen unsere Datenbank geprüft.</p>
         </div>
       </div>
     </div>
@@ -462,20 +532,47 @@
     <div class="code-block">
       <span class="comment">-- ServerScriptService/TechnifiedShield.lua</span><br>
       <span class="keyword">local</span> Shield = <span class="keyword">require</span>(game.ServerScriptService.TechnifiedShieldClient)<br>
-      Shield.init(<span class="string">"ts_your_api_key_here"</span>)
+      Shield.init(<span class="string">"ts_dein_api_key"</span>)
     </div>
   </section>
 
-  <!-- CTA -->
-  <section class="cta-section">
-    <h2>Ready to protect your games?</h2>
-    <p>Join the developers who trust Shield to keep their communities safe.</p>
-    <a href="/admin.html" class="btn btn-primary">Open Dashboard</a>
+  <!-- Request Form -->
+  <section class="request-section" id="request">
+    <div class="request-card">
+      <h2>API Key anfragen</h2>
+      <p class="subtitle">Fülle das Formular aus und wir melden uns bei dir.</p>
+
+      <form id="request-form">
+        <div class="form-group">
+          <label>Discord Username</label>
+          <input type="text" id="discord" placeholder="z.B. username" required />
+        </div>
+
+        <div class="form-group">
+          <label>Roblox Username</label>
+          <input type="text" id="roblox" placeholder="Dein Roblox Name" required />
+        </div>
+
+        <div class="form-group">
+          <label>Spiel (Name oder Link)</label>
+          <input type="text" id="game" placeholder="z.B. roblox.com/games/123456" required />
+        </div>
+
+        <div class="form-group">
+          <label>Warum möchtest du Shield nutzen?</label>
+          <textarea id="reason" placeholder="Kurze Beschreibung..." required></textarea>
+        </div>
+
+        <button type="submit" class="btn btn-primary submit-btn">Anfrage senden</button>
+      </form>
+
+      <p class="form-note">Wir antworten normalerweise innerhalb von 24 Stunden via Discord.</p>
+    </div>
   </section>
 
   <!-- Footer -->
   <footer>
-    <p>Technified Shield &copy; 2024 &mdash; <a href="/admin.html">Admin Panel</a></p>
+    <p>Technified Shield &copy; 2024</p>
   </footer>
 
   <script>
@@ -488,20 +585,31 @@
           document.getElementById('stat-players').textContent = data.flaggedPlayers.toLocaleString();
         }
       } catch (e) {}
-
-      try {
-        const res = await fetch('/admin/stats', {
-          headers: { 'X-Admin-Key': 'public' }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          document.getElementById('stat-groups').textContent = (data.watchedGroups || 0).toLocaleString();
-          document.getElementById('stat-games').textContent = (data.activeApiKeys || 0).toLocaleString();
-        }
-      } catch (e) {}
     }
 
     loadStats();
+
+    // Form submission
+    document.getElementById('request-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const discord = document.getElementById('discord').value.trim();
+      const roblox = document.getElementById('roblox').value.trim();
+      const game = document.getElementById('game').value.trim();
+      const reason = document.getElementById('reason').value.trim();
+
+      // For now, just show success (you can add a backend endpoint later)
+      showToast('Anfrage gesendet! Wir melden uns bei dir auf Discord.', 'success');
+      document.getElementById('request-form').reset();
+    });
+
+    function showToast(msg, type) {
+      const toast = document.createElement('div');
+      toast.className = `toast ${type}`;
+      toast.textContent = msg;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 4000);
+    }
   </script>
 </body>
 </html>
