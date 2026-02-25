@@ -776,10 +776,16 @@
           <div class="card">
             <div class="card-title">Group Risk Analysis</div>
             <div class="form-row">
-              <div class="fg">
+              <div class="fg" style="max-width:180px">
                 <label>Group ID</label>
                 <input type="text" id="gr-id" placeholder="e.g. 12345678"
                        onkeydown="if(event.key==='Enter')analyzeGroup()" />
+              </div>
+              <div class="fg" style="max-width:180px">
+                <label>Filter by Role</label>
+                <select id="gr-role">
+                  <option value="">All Roles</option>
+                </select>
               </div>
               <button class="btn btn-primary" id="gr-btn" onclick="analyzeGroup()">Analyze</button>
             </div>
@@ -1533,9 +1539,10 @@ async function doLookup() {
 }
 
 async function analyzeGroup() {
-  const id  = document.getElementById('gr-id').value.trim();
-  const btn = document.getElementById('gr-btn');
-  const box = document.getElementById('gr-results');
+  const id     = document.getElementById('gr-id').value.trim();
+  const roleId = document.getElementById('gr-role').value;
+  const btn    = document.getElementById('gr-btn');
+  const box    = document.getElementById('gr-results');
 
   if (!id) { toast('Enter a group ID.', 'error'); return; }
 
@@ -1543,15 +1550,26 @@ async function analyzeGroup() {
   box.innerHTML = `
     <div class="card">
       <div style="color:var(--muted);font-size:13px">
-        Fetching members and cross-referencing… this may take a few seconds.
+        Fetching members and cross-referencing… this may take a while for large groups.
       </div>
     </div>`;
 
   try {
+    const body = { groupId: id };
+    if (roleId) body.roleId = parseInt(roleId);
+
     const d = await api('/admin/lookup/group-risk', {
       method: 'POST',
-      body: JSON.stringify({ groupId: id }),
+      body: JSON.stringify(body),
     });
+
+    // Populate role dropdown
+    const roleSelect = document.getElementById('gr-role');
+    const currentRole = roleSelect.value;
+    roleSelect.innerHTML = '<option value="">All Roles</option>' +
+      (d.roles || []).map(r =>
+        `<option value="${r.id}" ${r.id == currentRole ? 'selected' : ''}>${esc(r.name)} (${r.memberCount})</option>`
+      ).join('');
 
     const riskColors = {
       'Low':       'var(--green)',
@@ -1561,6 +1579,10 @@ async function analyzeGroup() {
     };
     const col = riskColors[d.risk] ?? 'var(--muted)';
 
+    const roleFilterText = d.filteredByRole
+      ? `<span style="color:var(--accent)"> · filtered by role</span>`
+      : '';
+
     const flaggedHtml = d.flaggedMembers?.length
       ? `<div style="margin-top:16px">
            <div style="font-size:11px;color:var(--muted);font-weight:600;
@@ -1569,12 +1591,13 @@ async function analyzeGroup() {
            </div>
            <div class="tbl-wrap" style="max-height:400px;overflow-y:auto">
              <table>
-               <thead><tr><th>ID</th><th>Username</th><th>Reason</th></tr></thead>
+               <thead><tr><th>ID</th><th>Username</th><th>Role</th><th>Reason</th></tr></thead>
                <tbody>
                  ${d.flaggedMembers.map(m => `
                    <tr>
                      <td><code>${esc(m.roblox_id)}</code></td>
                      <td>${esc(m.roblox_username || '—')}</td>
+                     <td style="color:var(--muted)">${esc(m.roleName || '—')}</td>
                      <td style="color:var(--muted)">${esc(m.reason)}</td>
                    </tr>`).join('')}
                </tbody>
@@ -1598,12 +1621,9 @@ async function analyzeGroup() {
               ${esc(d.groupName)}
             </div>
             <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px">
-              ${d.flaggedCount} of ${d.scannedMembers} scanned members are flagged
-              ${d.isSample
-                ? `<span style="color:var(--yellow)"> · sample of first ${d.scannedMembers}</span>`
-                : ''}
+              ${d.flaggedCount} of ${d.scannedMembers} members are flagged${roleFilterText}
               ${d.totalMemberCount != null
-                ? `<span style="color:var(--muted)"> · ${d.totalMemberCount.toLocaleString()} total members</span>`
+                ? `<span style="color:var(--muted)"> · ${d.totalMemberCount.toLocaleString()} total in group</span>`
                 : ''}
             </div>
             <span style="display:inline-block;padding:5px 14px;

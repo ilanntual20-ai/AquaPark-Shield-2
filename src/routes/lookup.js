@@ -25,12 +25,12 @@ async function safe(fn) {
 }
 
 // POST /admin/lookup/group-risk
-// Body: { groupId: string }
-// Fetches ALL members, cross-references against flagged_players,
+// Body: { groupId: string, roleId?: number }
+// Fetches ALL members (or filtered by role), cross-references against flagged_players,
 // and returns a condo-likelihood percentage + risk level.
 router.post('/group-risk', async (req, res, next) => {
   try {
-    const { groupId } = req.body;
+    const { groupId, roleId } = req.body;
     if (!groupId || !/^\d+$/.test(String(groupId))) {
       return res.status(400).json({ error: 'A valid numeric groupId is required' });
     }
@@ -53,9 +53,21 @@ router.post('/group-risk', async (req, res, next) => {
       if (s === 404 || s === 400) return res.status(404).json({ error: `Group ${groupId} not found on Roblox` });
     }
 
+    // Fetch group roles
+    let roles = [];
+    try {
+      const rolesRes = await axios.get(
+        `${API.groups}/v1/groups/${groupId}/roles`,
+        { timeout: 8_000 }
+      );
+      roles = rolesRes.data.roles.map(r => ({ id: r.id, name: r.name, rank: r.rank, memberCount: r.memberCount }));
+    } catch (e) {
+      // Roles fetch failed, continue without
+    }
+
     // Page through ALL members
-    const memberIds = [];
-    let cursor      = '';
+    const members = [];
+    let cursor    = '';
 
     do {
       const url = `${API.groups}/v1/groups/${groupId}/users?limit=${PAGE_SIZE}`
@@ -76,7 +88,13 @@ router.post('/group-risk', async (req, res, next) => {
       }
 
       for (const entry of pageRes.data.data) {
-        memberIds.push(String(entry.user.userId));
+        members.push({
+          id:       String(entry.user.userId),
+          username: entry.user.username,
+          roleId:   entry.role.id,
+          roleName: entry.role.name,
+          roleRank: entry.role.rank,
+        });
       }
       cursor = pageRes.data.nextPageCursor || '';
       if (cursor) {
@@ -84,7 +102,12 @@ router.post('/group-risk', async (req, res, next) => {
       }
     } while (cursor);
 
-    const isSample = false;
+    // Filter by role if specified
+    const filteredMembers = roleId
+      ? members.filter(m => m.roleId === parseInt(roleId))
+      : members;
+
+    const memberIds = filteredMembers.map(m => m.id);
 
     // Cross-reference against DB
     const flaggedRows = memberIds.length > 0
@@ -93,6 +116,14 @@ router.post('/group-risk', async (req, res, next) => {
           [memberIds]
         )
       : [];
+
+    // Add role info to flagged members
+    const memberMap = Object.fromEntries(filteredMembers.map(m => [m.id, m]));
+    const flaggedWithRole = flaggedRows.map(f => ({
+      ...f,
+      roleName: memberMap[f.roblox_id]?.roleName ?? null,
+      roleRank: memberMap[f.roblox_id]?.roleRank ?? null,
+    }));
 
     const flaggedCount = flaggedRows.length;
     const percentage   = memberIds.length > 0
@@ -111,11 +142,12 @@ router.post('/group-risk', async (req, res, next) => {
       groupName,
       totalMemberCount,
       scannedMembers:  memberIds.length,
-      isSample,
+      filteredByRole:  roleId ? parseInt(roleId) : null,
+      roles,
       flaggedCount,
       percentage,
       risk,
-      flaggedMembers:  flaggedRows,
+      flaggedMembers:  flaggedWithRole,
     });
   } catch (err) { next(err); }
 });
