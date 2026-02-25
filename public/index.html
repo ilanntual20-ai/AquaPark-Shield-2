@@ -784,7 +784,7 @@
               <button class="btn btn-primary" id="gr-btn" onclick="analyzeGroup()">Analyze</button>
             </div>
             <p style="font-size:11.5px;color:var(--muted);margin-top:10px">
-              Scans up to 500 members and checks how many are in the flagged list.
+              Scans all members and checks how many are in the flagged list.
             </p>
           </div>
 
@@ -1675,6 +1675,10 @@ function renderLookup(d, box) {
   const pl = presenceLabel(user.presenceType ?? 0);
   const flaggedFriends = friends.list.filter(f => f.isFlagged);
   const watchedGroups  = groups.filter(g => g.isWatched);
+
+  // Calculate friend risk
+  const friendRiskPct = friends.total > 0 ? Math.round((flaggedFriends.length / friends.total) * 100) : 0;
+  const friendRiskLevel = friendRiskPct >= 20 ? 'high' : friendRiskPct >= 5 ? 'medium' : 'low';
 
   // Sort: flagged / watched first
   const sortedFriends = [...friends.list].sort((a,b) => b.isFlagged - a.isFlagged);

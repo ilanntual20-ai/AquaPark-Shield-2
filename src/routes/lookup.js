@@ -26,7 +26,7 @@ async function safe(fn) {
 
 // POST /admin/lookup/group-risk
 // Body: { groupId: string }
-// Fetches up to 500 members, cross-references against flagged_players,
+// Fetches ALL members, cross-references against flagged_players,
 // and returns a condo-likelihood percentage + risk level.
 router.post('/group-risk', async (req, res, next) => {
   try {
@@ -35,9 +35,8 @@ router.post('/group-risk', async (req, res, next) => {
       return res.status(400).json({ error: 'A valid numeric groupId is required' });
     }
 
-    const SAMPLE_CAP  = 500;
-    const PAGE_SIZE   = 100;
-    const DELAY_MS    = 400;
+    const PAGE_SIZE = 100;
+    const DELAY_MS  = 300;
 
     // Fetch group info
     let groupName = String(groupId);
@@ -54,7 +53,7 @@ router.post('/group-risk', async (req, res, next) => {
       if (s === 404 || s === 400) return res.status(404).json({ error: `Group ${groupId} not found on Roblox` });
     }
 
-    // Page through members up to SAMPLE_CAP
+    // Page through ALL members
     const memberIds = [];
     let cursor      = '';
 
@@ -66,6 +65,11 @@ router.post('/group-risk', async (req, res, next) => {
         pageRes = await axios.get(url, { timeout: 12_000 });
       } catch (e) {
         const s = e.response?.status;
+        if (s === 429) {
+          // Rate limited - wait and retry
+          await new Promise(r => setTimeout(r, 5000));
+          continue;
+        }
         if (s === 403) return res.status(403).json({ error: `Group ${groupId} member list is private` });
         if (s === 404) return res.status(404).json({ error: `Group ${groupId} not found` });
         throw e;
@@ -75,12 +79,12 @@ router.post('/group-risk', async (req, res, next) => {
         memberIds.push(String(entry.user.userId));
       }
       cursor = pageRes.data.nextPageCursor || '';
-      if (memberIds.length < SAMPLE_CAP && cursor) {
+      if (cursor) {
         await new Promise(r => setTimeout(r, DELAY_MS));
       }
-    } while (cursor && memberIds.length < SAMPLE_CAP);
+    } while (cursor);
 
-    const isSample = !!cursor || memberIds.length === SAMPLE_CAP;
+    const isSample = false;
 
     // Cross-reference against DB
     const flaggedRows = memberIds.length > 0
