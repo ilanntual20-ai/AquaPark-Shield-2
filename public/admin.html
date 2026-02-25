@@ -854,11 +854,11 @@
             <table>
               <thead>
                 <tr>
-                  <th>Name</th><th>Owner</th><th>Requests</th><th>Last Used</th><th>Type</th><th></th>
+                  <th>Name</th><th>Owner</th><th>Requests</th><th>Last Used</th><th>Type</th><th>Status</th><th></th>
                 </tr>
               </thead>
               <tbody id="keys-body">
-                <tr><td colspan="6" class="empty">Loading…</td></tr>
+                <tr><td colspan="7" class="empty">Loading…</td></tr>
               </tbody>
             </table>
           </div>
@@ -1505,21 +1505,26 @@ async function loadKeys() {
   try {
     const d = await api('/admin/apikeys');
     if (!d.keys?.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="empty">No API keys yet.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="empty">No API keys yet.</td></tr>';
       return;
     }
     tbody.innerHTML = d.keys.map(k => `
-      <tr>
+      <tr style="${k.is_active ? '' : 'opacity:0.5'}">
         <td>${esc(k.name)}</td>
         <td>${esc(k.owner || '—')}</td>
         <td>${k.request_count ?? 0}</td>
         <td style="color:var(--muted);white-space:nowrap">${k.last_used ? fmtDate(k.last_used) : 'Never'}</td>
         <td>${k.is_admin ? '<span class="badge b-admin">Admin</span>' : '<span style="color:var(--muted)">Game</span>'}</td>
-        <td><button class="btn btn-danger btn-sm" onclick="deactivateKey(${k.id}, '${esc(k.name)}')">Deactivate</button></td>
+        <td>${k.is_active
+          ? '<span class="badge b-completed">Active</span>'
+          : '<span class="badge b-failed">Inactive</span>'}</td>
+        <td>${k.is_active
+          ? `<button class="btn btn-danger btn-sm" onclick="deactivateKey(${k.id}, '${esc(k.name)}')">Deactivate</button>`
+          : '<span style="color:var(--muted);font-size:12px">—</span>'}</td>
       </tr>
     `).join('');
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty">${esc(e.message)}</td></tr>`;
   }
 }
 
