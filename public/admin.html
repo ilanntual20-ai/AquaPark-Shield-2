@@ -748,6 +748,23 @@
           <div id="ds-result" style="margin-top:12px"></div>
         </div>
 
+        <div class="card" style="border-color:rgba(88,101,242,.3)">
+          <div class="card-title" style="display:flex;align-items:center;gap:8px">
+            <span style="color:#7b8fff">⬡</span> Scan Roblox Links
+          </div>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:14px">
+            Scan Discord server members for linked Roblox accounts. Shows all users with verified Roblox connections and highlights flagged players.
+          </p>
+          <div class="form-row" style="margin-bottom:14px">
+            <div class="fg" style="max-width:220px">
+              <label>Server ID</label>
+              <input type="text" id="drl-id" placeholder="e.g. 123456789012345678" />
+            </div>
+            <button class="btn btn-primary" id="drl-btn" onclick="scanRobloxLinks()">Scan Links</button>
+          </div>
+          <div id="drl-result"></div>
+        </div>
+
         <div class="card">
           <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
             <span>Scan Logs</span>
@@ -2545,6 +2562,103 @@ async function scanDiscordServer() {
     box.innerHTML = `<div style="color:var(--red);font-size:13px">Error: ${esc(e.message)}</div>`;
   } finally {
     btn.disabled = false; btn.textContent = 'Start Scan';
+  }
+}
+
+async function scanRobloxLinks() {
+  const id  = document.getElementById('drl-id').value.trim();
+  const btn = document.getElementById('drl-btn');
+  const box = document.getElementById('drl-result');
+  const token = getDiscordToken();
+
+  if (!id) { toast('Enter a Discord server ID.', 'error'); return; }
+  if (!token) { toast('Set your Discord token first in the Lookup tab.', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Scanning…';
+  box.innerHTML = `
+    <div style="padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px;color:var(--muted)">
+      Scanning member profiles for Roblox connections… This may take a while for large servers.
+    </div>`;
+
+  try {
+    const d = await api('/admin/scan/discord-roblox-links', {
+      method: 'POST',
+      body: JSON.stringify({ serverId: id, userToken: token }),
+    });
+
+    if (!d.robloxLinks?.length) {
+      box.innerHTML = `
+        <div style="padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px">
+          <div style="font-weight:600;margin-bottom:6px">${esc(d.server?.name || id)}</div>
+          <div style="color:var(--text-2)">No Roblox links found in ${d.checkedProfiles} profiles.</div>
+        </div>`;
+      return;
+    }
+
+    const flaggedCount = d.robloxLinks.filter(l => l.isFlagged).length;
+
+    box.innerHTML = `
+      <div class="card" style="margin-top:0">
+        <div style="margin-bottom:14px">
+          <div style="font-size:16px;font-weight:700;margin-bottom:4px">${esc(d.server?.name || id)}</div>
+          <div style="font-size:13px;color:var(--text-2)">
+            Found <strong style="color:var(--accent)">${d.robloxLinks.length}</strong> Roblox links in ${d.checkedProfiles} profiles
+            ${flaggedCount > 0 ? ` · <strong style="color:var(--red)">${flaggedCount} flagged</strong>` : ''}
+          </div>
+        </div>
+
+        <div class="tbl-wrap" style="max-height:500px;overflow-y:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Discord</th>
+                <th>Roblox</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${d.robloxLinks.map(l => `
+                <tr style="${l.isFlagged ? 'background:var(--red-dim)' : ''}">
+                  <td>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      ${l.discord.avatar
+                        ? `<img src="${esc(l.discord.avatar)}" style="width:28px;height:28px;border-radius:50%" />`
+                        : ''}
+                      <div>
+                        <div style="font-weight:500">${esc(l.discord.globalName || l.discord.username)}</div>
+                        <div style="font-size:11px;color:var(--muted)">${esc(l.discord.id)}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <div>
+                      <div style="font-weight:500">${esc(l.roblox.username)}</div>
+                      <div style="font-size:11px;color:var(--muted)">${esc(l.roblox.id)}</div>
+                    </div>
+                  </td>
+                  <td>
+                    ${l.isFlagged
+                      ? `<span class="badge b-failed">Flagged</span>`
+                      : `<span class="badge b-completed">Clean</span>`}
+                  </td>
+                  <td>
+                    <button class="btn btn-ghost btn-sm" onclick="document.getElementById('lu-id').value='${esc(l.roblox.id)}';nav('lookup',document.querySelector('[data-tab=lookup]'));doLookup()">
+                      Lookup
+                    </button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+
+    loadScanLogs(1);
+  } catch (e) {
+    box.innerHTML = `<div style="color:var(--red);font-size:13px">Error: ${esc(e.message)}</div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Scan Links';
   }
 }
 

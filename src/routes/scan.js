@@ -7,7 +7,7 @@ const { requireAdmin }    = require('../middleware/auth');
 const { adminLimiter }    = require('../middleware/rateLimiter');
 const { scanGroup }       = require('../services/robloxScanner');
 const { rescanAllGroups } = require('../services/scheduler');
-const { scanDiscordServer, flagServerMembers } = require('../services/discordScanner');
+const { scanDiscordServer, flagServerMembers, scanRobloxLinks } = require('../services/discordScanner');
 const logger              = require('../utils/logger');
 
 router.use(adminLimiter, requireAdmin);
@@ -92,6 +92,37 @@ router.post('/discord-server', async (req, res) => {
   } catch (err) {
     logger.error(`[ScanRoute] Discord server scan failed: ${serverId}`, { error: err.message });
     res.status(500).json({ error: 'Failed to scan Discord server', details: err.message });
+  }
+});
+
+// ─── POST /admin/scan/discord-roblox-links ───────────────────────────────────
+// Scan a Discord server for members with linked Roblox accounts
+// Body: { "serverId": "123456789", "userToken": "..." }
+router.post('/discord-roblox-links', async (req, res) => {
+  const { serverId, userToken } = req.body;
+
+  if (!serverId || !/^\d+$/.test(String(serverId))) {
+    return res.status(400).json({ error: 'A valid numeric serverId is required' });
+  }
+
+  if (!userToken || typeof userToken !== 'string') {
+    return res.status(400).json({ error: 'A Discord user token is required' });
+  }
+
+  try {
+    const result = await scanRobloxLinks(userToken.trim(), String(serverId));
+
+    if (result.error) {
+      return res.status(400).json({ error: result.error });
+    }
+
+    res.json({
+      success: true,
+      ...result,
+    });
+  } catch (err) {
+    logger.error(`[ScanRoute] Discord Roblox links scan failed: ${serverId}`, { error: err.message });
+    res.status(500).json({ error: 'Failed to scan for Roblox links', details: err.message });
   }
 });
 

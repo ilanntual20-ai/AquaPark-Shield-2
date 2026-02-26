@@ -364,6 +364,118 @@ async function flagServerMembers(userToken, serverId, reason, flagBy = 'admin') 
   };
 }
 
+// Scan Discord server for members with linked Roblox accounts
+async function scanRobloxLinks(userToken, serverId) {
+  const client = createDiscordClient(userToken);
+  const scanId = await createScanLog('discord_roblox_links', serverId);
+
+  try {
+    // Get server info
+    const serverInfo = await getServerInfo(userToken, serverId);
+    if (serverInfo.error) {
+      await updateScanLog(scanId, 'error', 0, serverInfo.error);
+      return { error: serverInfo.error };
+    }
+
+    // Fetch all members
+    const members = [];
+    let after = '0';
+
+    while (true) {
+      const batch = await rateLimitedRequest(
+        client,
+        'get',
+        `/guilds/${serverId}/members?limit=1000&after=${after}`
+      );
+
+      if (!batch || batch.length === 0) break;
+      members.push(...batch);
+      after = batch[batch.length - 1].user.id;
+
+      logger.info(`[DiscordScanner] Roblox Links: Fetched ${members.length} members from ${serverInfo.name}`);
+
+      await new Promise(r => setTimeout(r, 500));
+      if (batch.length < 1000) break;
+    }
+
+    // Check each member's profile for Roblox connections
+    const robloxLinks = [];
+    let checked = 0;
+
+    for (const member of members) {
+      try {
+        // Get user profile with connections
+        const profile = await rateLimitedRequest(
+          client,
+          'get',
+          `/users/${member.user.id}/profile?with_mutual_guilds=false&with_mutual_friends=false`
+        );
+
+        // Check for Roblox connection
+        const connections = profile.connected_accounts || [];
+        const robloxConnection = connections.find(c => c.type === 'roblox');
+
+        if (robloxConnection) {
+          // Check if this Roblox user is flagged
+          const flagRecord = await db.getOne(
+            'SELECT * FROM flagged_players WHERE roblox_id = $1',
+            [robloxConnection.id]
+          );
+
+          robloxLinks.push({
+            discord: {
+              id: member.user.id,
+              username: member.user.username,
+              globalName: member.user.global_name || null,
+              avatar: member.user.avatar
+                ? `https://cdn.discordapp.com/avatars/${member.user.id}/${member.user.avatar}.png`
+                : null,
+            },
+            roblox: {
+              id: robloxConnection.id,
+              username: robloxConnection.name,
+              verified: robloxConnection.verified || false,
+            },
+            isFlagged: !!flagRecord,
+            flagInfo: flagRecord || null,
+          });
+        }
+
+        checked++;
+
+        // Progress log every 50 users
+        if (checked % 50 === 0) {
+          logger.info(`[DiscordScanner] Roblox Links: Checked ${checked}/${members.length} profiles, found ${robloxLinks.length} links`);
+        }
+
+        // Delay to avoid rate limits (profile endpoint is more restricted)
+        await new Promise(r => setTimeout(r, 200));
+      } catch (err) {
+        // Skip users whose profiles we can't access
+        if (err.response?.status !== 403 && err.response?.status !== 404) {
+          logger.warn(`[DiscordScanner] Failed to get profile for ${member.user.id}`, { error: err.message });
+        }
+      }
+    }
+
+    await updateScanLog(scanId, 'completed', robloxLinks.length);
+
+    // Sort: flagged users first
+    robloxLinks.sort((a, b) => b.isFlagged - a.isFlagged);
+
+    return {
+      server: serverInfo,
+      totalMembers: members.length,
+      checkedProfiles: checked,
+      robloxLinks,
+      flaggedCount: robloxLinks.filter(l => l.isFlagged).length,
+    };
+  } catch (err) {
+    await updateScanLog(scanId, 'error', 0, err.message);
+    throw err;
+  }
+}
+
 // Helper: Create scan log
 async function createScanLog(scanType, targetId, targetName = null) {
   const result = await db.run(
@@ -387,4 +499,5 @@ module.exports = {
   scanDiscordServer,
   analyzeServerRisk,
   flagServerMembers,
+  scanRobloxLinks,
 };
