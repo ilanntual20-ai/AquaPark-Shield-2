@@ -721,6 +721,33 @@
           <button class="btn btn-primary" id="sg-btn" onclick="scanGroup()">Start Scan</button>
         </div>
 
+        <div class="card" style="border-color:rgba(88,101,242,.3)">
+          <div class="card-title" style="display:flex;align-items:center;gap:8px">
+            <span style="color:#7b8fff">⬡</span> Scan Discord Server
+          </div>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:14px">
+            Scan all members of a Discord server and optionally flag them. Requires a Discord user token set in the Lookup tab.
+          </p>
+          <div class="form-row" style="margin-bottom:14px">
+            <div class="fg" style="max-width:220px">
+              <label>Server ID</label>
+              <input type="text" id="ds-id" placeholder="e.g. 123456789012345678" />
+            </div>
+            <div class="fg">
+              <label>Reason <span style="color:var(--muted);font-weight:400">(if flagging)</span></label>
+              <input type="text" id="ds-reason" placeholder="e.g. NSFW/Condo Discord" />
+            </div>
+          </div>
+          <div style="margin-bottom:14px">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+              <input type="checkbox" id="ds-flag" />
+              <span>Flag all members <span style="color:var(--red);font-weight:400">(adds everyone to flagged list)</span></span>
+            </label>
+          </div>
+          <button class="btn btn-primary" id="ds-btn" onclick="scanDiscordServer()">Start Scan</button>
+          <div id="ds-result" style="margin-top:12px"></div>
+        </div>
+
         <div class="card">
           <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
             <span>Scan Logs</span>
@@ -775,6 +802,24 @@
       <!-- ── Lookup ───────────────────────────────────────────────────── -->
       <div class="tab" id="tab-lookup">
 
+        <!-- Discord Token Settings -->
+        <div class="card" style="border-color:rgba(88,101,242,.3);background:linear-gradient(135deg,var(--surface) 0%,rgba(88,101,242,.03) 100%)">
+          <div class="card-title" style="display:flex;align-items:center;gap:8px">
+            <span style="color:#7b8fff">⬡</span> Discord User Token
+          </div>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:12px">
+            Required for Discord lookups and scans. Token is stored locally and never sent to our servers.
+          </p>
+          <div class="form-row">
+            <div class="fg">
+              <input type="password" id="discord-token" placeholder="Paste your Discord user token here" />
+            </div>
+            <button class="btn btn-ghost" onclick="saveDiscordToken()">Save Token</button>
+          </div>
+        </div>
+
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);font-weight:600;padding:0 2px;margin-top:8px">Roblox</div>
+
         <div class="card-row">
 
           <div class="card">
@@ -820,6 +865,39 @@
 
         <div id="gr-results"></div>
         <div id="lu-results"></div>
+
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);font-weight:600;padding:0 2px;margin-top:8px">Discord</div>
+
+        <div class="card-row">
+
+          <div class="card">
+            <div class="card-title">Discord User Lookup</div>
+            <div class="form-row">
+              <div class="fg">
+                <label>Discord User ID</label>
+                <input type="text" id="dlu-id" placeholder="e.g. 123456789012345678"
+                       onkeydown="if(event.key==='Enter')doDiscordLookup()" />
+              </div>
+              <button class="btn btn-primary" id="dlu-btn" onclick="doDiscordLookup()">Look Up</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Discord Server Risk Analysis</div>
+            <div class="form-row">
+              <div class="fg">
+                <label>Server ID</label>
+                <input type="text" id="dsr-id" placeholder="e.g. 123456789012345678"
+                       onkeydown="if(event.key==='Enter')analyzeDiscordServer()" />
+              </div>
+              <button class="btn btn-primary" id="dsr-btn" onclick="analyzeDiscordServer()">Analyze</button>
+            </div>
+          </div>
+
+        </div>
+
+        <div id="dsr-results"></div>
+        <div id="dlu-results"></div>
       </div>
 
       <!-- ── API Keys ──────────────────────────────────────────────────── -->
@@ -2134,6 +2212,253 @@ loadStats = async function() {
   loadRequestStats(); // Update nav badge
 };
 
+// ─── Discord Functions ───────────────────────────────────────────────────────
+
+function getDiscordToken() {
+  return localStorage.getItem('discord_token') || '';
+}
+
+function saveDiscordToken() {
+  const token = document.getElementById('discord-token').value.trim();
+  if (!token) {
+    toast('Enter a Discord token first.', 'error');
+    return;
+  }
+  localStorage.setItem('discord_token', token);
+  toast('Discord token saved locally.', 'success');
+}
+
+// Load saved token on page load
+function loadDiscordToken() {
+  const token = getDiscordToken();
+  if (token) {
+    document.getElementById('discord-token').value = token;
+  }
+}
+
+async function doDiscordLookup() {
+  const id  = document.getElementById('dlu-id').value.trim();
+  const btn = document.getElementById('dlu-btn');
+  const box = document.getElementById('dlu-results');
+  const token = getDiscordToken();
+
+  if (!id) { toast('Enter a Discord user ID.', 'error'); return; }
+  if (!token) { toast('Set your Discord token first (at top of Lookup tab).', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Looking up…';
+  box.innerHTML = '<div class="card"><div class="empty">Loading…</div></div>';
+
+  try {
+    const d = await api('/admin/lookup/discord-user', {
+      method: 'POST',
+      body: JSON.stringify({ discordId: id, userToken: token }),
+    });
+
+    const user = d.user;
+    const created = new Date(user.createdAt).toLocaleDateString();
+
+    box.innerHTML = `
+      <div class="card">
+        <div style="display:flex;gap:16px;align-items:flex-start">
+          ${user.avatar
+            ? `<img src="${esc(user.avatar)}" style="width:80px;height:80px;border-radius:12px;border:1px solid var(--border)" />`
+            : '<div style="width:80px;height:80px;background:var(--surface2);border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:32px">?</div>'}
+          <div style="flex:1">
+            <div style="font-size:18px;font-weight:700;margin-bottom:4px">${esc(user.globalName || user.username)}</div>
+            <div style="font-size:13px;color:var(--muted);margin-bottom:10px">@${esc(user.username)} · ${esc(user.id)}</div>
+            <div style="font-size:12px;color:var(--text-2)">Created: ${created}</div>
+          </div>
+        </div>
+
+        ${d.isFlagged
+          ? `<div style="margin-top:14px;padding:10px 12px;background:var(--red-dim);border:1px solid rgba(255,69,58,.2);border-radius:8px;font-size:12.5px">
+               <span style="color:var(--red);font-weight:600">Flagged</span>
+               ${d.flagInfo?.notes ? `<span style="color:var(--text-2)"> — ${esc(d.flagInfo.notes)}</span>` : ''}
+             </div>`
+          : `<div style="margin-top:14px;padding:10px 12px;background:var(--green-dim);border:1px solid rgba(34,197,94,.2);border-radius:8px;font-size:12.5px;color:var(--green)">
+               Not flagged
+             </div>`}
+
+        ${!d.isFlagged ? `
+          <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+            <input type="text" id="dlu-flag-notes" placeholder="Notes (optional)" style="flex:1;max-width:300px" />
+            <button class="btn btn-danger btn-sm" onclick="flagDiscordUser('${esc(user.id)}', '${esc(user.username)}')">⚑ Flag</button>
+          </div>
+        ` : ''}
+      </div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="card"><div class="empty" style="color:var(--red)">${esc(e.message)}</div></div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Look Up';
+  }
+}
+
+async function flagDiscordUser(id, username) {
+  const notes = document.getElementById('dlu-flag-notes')?.value.trim();
+  try {
+    await api('/admin/lookup/flag-discord-user', {
+      method: 'POST',
+      body: JSON.stringify({ discordId: id, username, notes }),
+    });
+    toast(`Discord user ${username} flagged.`, 'success');
+    doDiscordLookup();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+async function analyzeDiscordServer() {
+  const id  = document.getElementById('dsr-id').value.trim();
+  const btn = document.getElementById('dsr-btn');
+  const box = document.getElementById('dsr-results');
+  const token = getDiscordToken();
+
+  if (!id) { toast('Enter a Discord server ID.', 'error'); return; }
+  if (!token) { toast('Set your Discord token first (at top of Lookup tab).', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Analyzing…';
+  box.innerHTML = `
+    <div class="card">
+      <div style="color:var(--muted);font-size:13px">
+        Fetching members and analyzing risk… this may take a while for large servers.
+      </div>
+    </div>`;
+
+  try {
+    const d = await api('/admin/lookup/discord-server-risk', {
+      method: 'POST',
+      body: JSON.stringify({ serverId: id, userToken: token }),
+    });
+
+    const { server, analysis, flaggedMembers } = d;
+    const riskColors = {
+      'Low': 'var(--green)',
+      'Moderate': 'var(--yellow)',
+      'High': 'var(--red)',
+      'Very High': 'var(--red)',
+    };
+    const col = riskColors[analysis.risk] ?? 'var(--muted)';
+
+    const flaggedHtml = flaggedMembers?.length
+      ? `<div style="margin-top:16px">
+           <div style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.7px;margin-bottom:8px">
+             Flagged members in server (${flaggedMembers.length})
+           </div>
+           <div class="tbl-wrap" style="max-height:300px;overflow-y:auto">
+             <table>
+               <thead><tr><th>Discord ID</th><th>Username</th><th>Notes</th></tr></thead>
+               <tbody>
+                 ${flaggedMembers.map(m => `
+                   <tr>
+                     <td><code>${esc(m.discord_id)}</code></td>
+                     <td>${esc(m.discord_username || '—')}</td>
+                     <td style="color:var(--muted)">${esc(m.notes || '—')}</td>
+                   </tr>`).join('')}
+               </tbody>
+             </table>
+           </div>
+         </div>`
+      : '';
+
+    const riskFactorsHtml = analysis.riskFactors?.length
+      ? `<div style="margin-top:12px;font-size:12px;color:var(--text-2)">
+           ${analysis.riskFactors.map(f => `<div style="margin-bottom:4px">• ${esc(f)}</div>`).join('')}
+         </div>`
+      : '';
+
+    box.innerHTML = `
+      <div class="card">
+        <div style="display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap">
+
+          <div style="text-align:center;flex-shrink:0">
+            <div style="font-size:52px;font-weight:800;line-height:1;color:${col};letter-spacing:-2px">${analysis.percentage}%</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:4px">members flagged</div>
+          </div>
+
+          <div style="flex:1;min-width:180px">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+              ${server.icon
+                ? `<img src="${esc(server.icon)}" style="width:36px;height:36px;border-radius:8px" />`
+                : ''}
+              <div style="font-size:16px;font-weight:700;letter-spacing:-.2px">${esc(server.name)}</div>
+            </div>
+            <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px">
+              ${analysis.flaggedCount} of ${analysis.totalMembers} members are flagged ·
+              Server age: ${analysis.serverAgeMonths} months
+            </div>
+            <span style="display:inline-block;padding:5px 14px;background:${col}1a;border:1px solid ${col}44;border-radius:6px;font-size:12.5px;font-weight:700;color:${col}">
+              ${analysis.risk} Risk
+            </span>
+          </div>
+
+        </div>
+
+        <div style="margin-top:16px;background:var(--surface2);border-radius:4px;height:7px;overflow:hidden">
+          <div style="width:${Math.min(analysis.percentage, 100)}%;height:100%;background:${col};border-radius:4px;transition:width .5s ease"></div>
+        </div>
+
+        ${riskFactorsHtml}
+        ${flaggedHtml}
+      </div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="card"><div class="empty" style="color:var(--red)">${esc(e.message)}</div></div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Analyze';
+  }
+}
+
+async function scanDiscordServer() {
+  const id     = document.getElementById('ds-id').value.trim();
+  const reason = document.getElementById('ds-reason').value.trim();
+  const flag   = document.getElementById('ds-flag').checked;
+  const btn    = document.getElementById('ds-btn');
+  const box    = document.getElementById('ds-result');
+  const token  = getDiscordToken();
+
+  if (!id) { toast('Enter a Discord server ID.', 'error'); return; }
+  if (!token) { toast('Set your Discord token first in the Lookup tab.', 'error'); return; }
+
+  if (flag && !confirm('This will flag ALL members of the server. Are you sure?')) {
+    return;
+  }
+
+  btn.disabled = true; btn.textContent = 'Scanning…';
+  box.innerHTML = '<div style="color:var(--muted);font-size:13px">Scanning server members…</div>';
+
+  try {
+    const d = await api('/admin/scan/discord-server', {
+      method: 'POST',
+      body: JSON.stringify({
+        serverId: id,
+        userToken: token,
+        reason: reason || 'Member of flagged Discord server',
+        flagMembers: flag,
+      }),
+    });
+
+    if (flag) {
+      box.innerHTML = `
+        <div style="padding:12px;background:var(--green-dim);border:1px solid rgba(34,197,94,.2);border-radius:8px;font-size:13px;color:var(--green)">
+          ✓ Scan started! ${d.server?.name || id} members will be flagged. Check scan logs for progress.
+        </div>`;
+    } else {
+      box.innerHTML = `
+        <div style="padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px">
+          <div style="font-weight:600;margin-bottom:6px">${esc(d.server?.name || id)}</div>
+          <div style="color:var(--text-2)">
+            ${d.totalMembers} members scanned · ${d.flaggedInServer} already flagged
+          </div>
+        </div>`;
+    }
+
+    loadScanLogs(1);
+  } catch (e) {
+    box.innerHTML = `<div style="color:var(--red);font-size:13px">Error: ${esc(e.message)}</div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Start Scan';
+  }
+}
+
 // ─── Boot ────────────────────────────────────────────────────────────────────
 const saved = localStorage.getItem('ts_key');
 if (saved) {
@@ -2141,6 +2466,9 @@ if (saved) {
   ADMIN_KEY = saved;
   connect();
 }
+
+// Load saved Discord token
+loadDiscordToken();
 </script>
 </body>
 </html>
