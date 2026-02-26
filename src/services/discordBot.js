@@ -83,7 +83,7 @@ async function resolvePlayer(input) {
 
 // Command handlers
 async function handleCheck(interaction) {
-  await interaction.deferReply();
+  await interaction.deferReply({ ephemeral: true });
 
   const input = interaction.options.getString('player');
   const player = await resolvePlayer(input);
@@ -92,7 +92,7 @@ async function handleCheck(interaction) {
     return interaction.editReply({
       embeds: [new EmbedBuilder()
         .setColor(0xef4444)
-        .setTitle('Player Not Found')
+        .setTitle('<:1444interruption:1476374706855608350> Player Not Found')
         .setDescription(`Could not find Roblox player: **${input}**`)
       ],
     });
@@ -107,7 +107,7 @@ async function handleCheck(interaction) {
     return interaction.editReply({
       embeds: [new EmbedBuilder()
         .setColor(0xef4444)
-        .setTitle('Player Flagged')
+        .setTitle('<:8056engagedinsuspectedspamactiv:1476374735993438279> Player Flagged')
         .setDescription(`**${player.username || player.id}** is flagged in Shield.`)
         .addFields(
           { name: 'Roblox ID', value: player.id, inline: true },
@@ -122,7 +122,7 @@ async function handleCheck(interaction) {
   return interaction.editReply({
     embeds: [new EmbedBuilder()
       .setColor(0x22c55e)
-      .setTitle('Player Clean')
+      .setTitle('<:6509addguild:1476374732147396851> Player Clean')
       .setDescription(`**${player.username || player.id}** is not flagged.`)
       .addFields(
         { name: 'Roblox ID', value: player.id, inline: true },
@@ -133,7 +133,7 @@ async function handleCheck(interaction) {
 }
 
 async function handleStats(interaction) {
-  await interaction.deferReply();
+  await interaction.deferReply({ ephemeral: true });
 
   try {
     const [players, groups, keys] = await Promise.all([
@@ -145,7 +145,7 @@ async function handleStats(interaction) {
     return interaction.editReply({
       embeds: [new EmbedBuilder()
         .setColor(0xffffff)
-        .setTitle('Shield Statistics')
+        .setTitle('<:9587insights:1476374744898076774> Shield Statistics')
         .addFields(
           { name: 'Flagged Players', value: parseInt(players.n).toLocaleString(), inline: true },
           { name: 'Watched Groups', value: parseInt(groups.n).toLocaleString(), inline: true },
@@ -159,7 +159,7 @@ async function handleStats(interaction) {
     return interaction.editReply({
       embeds: [new EmbedBuilder()
         .setColor(0xef4444)
-        .setTitle('Error')
+        .setTitle('<:1444interruption:1476374706855608350> Error')
         .setDescription('Failed to fetch statistics.')
       ],
     });
@@ -180,7 +180,7 @@ async function handleRequestStatus(interaction) {
     return interaction.editReply({
       embeds: [new EmbedBuilder()
         .setColor(0x525252)
-        .setTitle('No Request Found')
+        .setTitle('<:1444interruption:1476374706855608350> No Request Found')
         .setDescription('You have not submitted an API key request.\n\nVisit [shield.technified.xyz](https://shield.technified.xyz) to request access.')
       ],
     });
@@ -193,9 +193,9 @@ async function handleRequestStatus(interaction) {
   };
 
   const statusEmojis = {
-    pending: '⏳',
-    approved: '✅',
-    rejected: '❌',
+    pending: '<:5139help:1476374727730925803>',
+    approved: '<:1372checkmark:1476374705459167272>',
+    rejected: '<:2360cross:1476374715588149389>',
   };
 
   const embed = new EmbedBuilder()
