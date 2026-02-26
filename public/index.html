@@ -511,6 +511,109 @@
       margin-top: 16px;
     }
 
+    /* Template Section */
+    .template-section {
+      padding: 120px 24px;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    .template-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px;
+    }
+
+    .template-instructions {
+      margin-bottom: 24px;
+    }
+
+    .template-instructions h3 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--white);
+      margin-bottom: 16px;
+    }
+
+    .template-instructions ol {
+      list-style: none;
+      counter-reset: steps;
+    }
+
+    .template-instructions li {
+      counter-increment: steps;
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 12px;
+      font-size: 14px;
+      color: var(--gray-400);
+    }
+
+    .template-instructions li::before {
+      content: counter(steps);
+      background: var(--white);
+      color: var(--bg);
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    .template-instructions code {
+      background: var(--bg);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: 'SF Mono', Consolas, monospace;
+      font-size: 13px;
+      color: var(--white);
+    }
+
+    .code-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .code-header span {
+      font-size: 13px;
+      color: var(--gray-500);
+    }
+
+    .copy-btn {
+      padding: 8px 16px;
+      font-size: 13px;
+    }
+
+    .code-block {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      overflow-x: auto;
+    }
+
+    .code-block pre {
+      margin: 0;
+      font-family: 'SF Mono', Consolas, 'Courier New', monospace;
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--gray-300);
+      white-space: pre;
+    }
+
+    .code-block .comment { color: var(--gray-600); }
+    .code-block .keyword { color: var(--gray-400); }
+    .code-block .string { color: var(--gray-300); }
+    .code-block .highlight { color: #f59e0b; background: rgba(245,158,11,0.1); padding: 2px 4px; border-radius: 3px; }
+
     /* Footer */
     footer {
       padding: 40px 24px;
@@ -598,6 +701,7 @@
     <div class="nav-links">
       <a href="#features">Features</a>
       <a href="#how">How it works</a>
+      <a href="#template">Template</a>
       <a href="#request" class="btn btn-primary">Get Access</a>
     </div>
   </nav>
@@ -725,6 +829,73 @@
           <h3>You're Protected</h3>
           <p>All players joining your game are now automatically checked against our database.</p>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Template Section -->
+  <section class="template-section" id="template">
+    <div class="section-label">Setup</div>
+    <h2 class="section-title">Script Template</h2>
+
+    <div class="template-card">
+      <div class="template-instructions">
+        <h3>Installation</h3>
+        <ol>
+          <li>Open Roblox Studio and go to <code>ServerScriptService</code></li>
+          <li>Create a new <code>Script</code> (not LocalScript)</li>
+          <li>Copy the code below and paste it into the script</li>
+          <li>Replace <code>YOUR_API_KEY_HERE</code> with your actual API key</li>
+          <li>Publish your game — Shield is now active</li>
+        </ol>
+      </div>
+
+      <div class="code-header">
+        <span>ShieldScript.lua</span>
+        <button class="btn btn-ghost copy-btn" onclick="copyTemplate()">Copy Code</button>
+      </div>
+
+      <div class="code-block">
+        <pre><span class="comment">-- Shield by Technified</span>
+<span class="comment">-- Replace YOUR_API_KEY_HERE with your actual API key</span>
+
+<span class="keyword">local</span> HttpService = game:GetService(<span class="string">"HttpService"</span>)
+<span class="keyword">local</span> Players = game:GetService(<span class="string">"Players"</span>)
+
+<span class="keyword">local</span> API_KEY = <span class="highlight">"YOUR_API_KEY_HERE"</span>
+<span class="keyword">local</span> SHIELD_URL = <span class="string">"https://shield.technified.xyz/api/check"</span>
+
+<span class="keyword">local function</span> checkPlayer(player)
+    <span class="keyword">local</span> success, result = pcall(<span class="keyword">function</span>()
+        <span class="keyword">local</span> response = HttpService:RequestAsync({
+            Url = SHIELD_URL .. <span class="string">"/"</span> .. tostring(player.UserId),
+            Method = <span class="string">"GET"</span>,
+            Headers = {
+                [<span class="string">"X-API-Key"</span>] = API_KEY
+            }
+        })
+        <span class="keyword">return</span> HttpService:JSONDecode(response.Body)
+    <span class="keyword">end</span>)
+
+    <span class="keyword">if</span> success <span class="keyword">and</span> result.flagged <span class="keyword">then</span>
+        player:Kick(<span class="string">[[
+[SHIELD]
+
+You have been permanently banned from this game.
+
+Reason: NSFW / Condo Activity
+
+This action was taken automatically by Shield
+to protect this community.
+]]</span>)
+    <span class="keyword">end</span>
+<span class="keyword">end</span>
+
+Players.PlayerAdded:Connect(checkPlayer)
+
+<span class="keyword">for</span> _, player <span class="keyword">in</span> ipairs(Players:GetPlayers()) <span class="keyword">do</span>
+    task.spawn(checkPlayer, player)
+<span class="keyword">end</span></pre>
       </div>
     </div>
   </section>
@@ -867,6 +1038,55 @@
       toast.textContent = msg;
       document.body.appendChild(toast);
       setTimeout(() => toast.remove(), 4000);
+    }
+
+    function copyTemplate() {
+      const code = `-- Shield by Technified
+-- Replace YOUR_API_KEY_HERE with your actual API key
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+
+local API_KEY = "YOUR_API_KEY_HERE"
+local SHIELD_URL = "https://shield.technified.xyz/api/check"
+
+local function checkPlayer(player)
+    local success, result = pcall(function()
+        local response = HttpService:RequestAsync({
+            Url = SHIELD_URL .. "/" .. tostring(player.UserId),
+            Method = "GET",
+            Headers = {
+                ["X-API-Key"] = API_KEY
+            }
+        })
+        return HttpService:JSONDecode(response.Body)
+    end)
+
+    if success and result.flagged then
+        player:Kick([[
+[SHIELD]
+
+You have been permanently banned from this game.
+
+Reason: NSFW / Condo Activity
+
+This action was taken automatically by Shield
+to protect this community.
+]])
+    end
+end
+
+Players.PlayerAdded:Connect(checkPlayer)
+
+for _, player in ipairs(Players:GetPlayers()) do
+    task.spawn(checkPlayer, player)
+end`;
+
+      navigator.clipboard.writeText(code).then(() => {
+        showToast('Code copied to clipboard!', 'success');
+      }).catch(() => {
+        showToast('Failed to copy code', 'error');
+      });
     }
   </script>
 </body>
