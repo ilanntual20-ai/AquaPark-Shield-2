@@ -56,44 +56,84 @@ async function rateLimitedRequest(client, method, url, data = null, retries = 3)
   throw new Error('Max retries exceeded');
 }
 
-// Lookup Discord user by ID
+// Verify token by getting current user
+async function verifyToken(userToken) {
+  const client = createDiscordClient(userToken);
+  try {
+    const me = await rateLimitedRequest(client, 'get', '/users/@me');
+    return { valid: true, user: me };
+  } catch (err) {
+    return { valid: false, error: err.message };
+  }
+}
+
+// Lookup Discord user by ID (checks our DB, Discord API limited)
 async function lookupDiscordUser(userToken, userId) {
   const client = createDiscordClient(userToken);
 
+  // First verify token works
+  const tokenCheck = await verifyToken(userToken);
+  if (!tokenCheck.valid) {
+    return { error: 'Invalid Discord token', status: 401 };
+  }
+
+  // Check if user is flagged in our DB first
+  const flagRecord = await db.getOne(
+    'SELECT * FROM discord_flagged WHERE discord_id = $1',
+    [userId]
+  );
+
+  // Try to get user from Discord API (may fail for non-mutual users)
+  let user = null;
   try {
-    const user = await rateLimitedRequest(client, 'get', `/users/${userId}`);
-
-    // Check if user is flagged in our DB
-    const flagRecord = await db.getOne(
-      'SELECT * FROM discord_flagged WHERE discord_id = $1',
-      [userId]
-    );
-
-    return {
-      user: {
-        id: user.id,
-        username: user.username,
-        globalName: user.global_name || null,
-        discriminator: user.discriminator,
-        avatar: user.avatar
-          ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png`
-          : null,
-        banner: user.banner
-          ? `https://cdn.discordapp.com/banners/${user.id}/${user.banner}.png`
-          : null,
-        accentColor: user.accent_color || null,
-        publicFlags: user.public_flags || 0,
-        createdAt: new Date(Number(BigInt(user.id) >> 22n) + 1420070400000).toISOString(),
-      },
-      isFlagged: !!flagRecord,
-      flagInfo: flagRecord || null,
-    };
+    user = await rateLimitedRequest(client, 'get', `/users/${userId}`);
   } catch (err) {
-    if (err.response?.status === 404) {
-      return { error: 'User not found', status: 404 };
+    // Discord API doesn't allow looking up arbitrary users with user tokens
+    // Fall back to just showing what we have in our database
+    if (err.response?.status === 403 || err.response?.status === 404) {
+      // Calculate account creation from snowflake ID
+      const createdAt = new Date(Number(BigInt(userId) >> 22n) + 1420070400000).toISOString();
+
+      return {
+        user: {
+          id: userId,
+          username: flagRecord?.discord_username || 'Unknown',
+          globalName: null,
+          discriminator: '0',
+          avatar: null,
+          banner: null,
+          accentColor: null,
+          publicFlags: 0,
+          createdAt,
+        },
+        isFlagged: !!flagRecord,
+        flagInfo: flagRecord || null,
+        limited: true, // Indicate we couldn't fetch full Discord data
+      };
     }
     throw err;
   }
+
+  // Success - we got the user from Discord
+  return {
+    user: {
+      id: user.id,
+      username: user.username,
+      globalName: user.global_name || null,
+      discriminator: user.discriminator,
+      avatar: user.avatar
+        ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png`
+        : null,
+      banner: user.banner
+        ? `https://cdn.discordapp.com/banners/${user.id}/${user.banner}.png`
+        : null,
+      accentColor: user.accent_color || null,
+      publicFlags: user.public_flags || 0,
+      createdAt: new Date(Number(BigInt(user.id) >> 22n) + 1420070400000).toISOString(),
+    },
+    isFlagged: !!flagRecord,
+    flagInfo: flagRecord || null,
+  };
 }
 
 // Get Discord server info
