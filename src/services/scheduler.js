@@ -19,11 +19,21 @@ async function rescanAllGroups() {
     return;
   }
 
+  // Get stored Roblox cookie
+  const cookieSetting = await db.getOne(
+    "SELECT value FROM discovery_settings WHERE key = 'roblox_cookie'"
+  );
+  const robloxCookie = cookieSetting?.value?.trim() || null;
+
+  if (robloxCookie) {
+    logger.info(`[Scheduler] Using stored Roblox cookie for rescans`);
+  }
+
   logger.info(`[Scheduler] Starting rescan of ${groups.length} group(s)`);
 
   for (const group of groups) {
     try {
-      await scanGroup(group.group_id, 'scheduler', group.scan_reason || '');
+      await scanGroup(group.group_id, 'scheduler', group.scan_reason || '', robloxCookie);
     } catch (err) {
       logger.error(`[Scheduler] Rescan failed for group ${group.group_id}`, { error: err.message });
     }

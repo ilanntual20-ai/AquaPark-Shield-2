@@ -141,7 +141,8 @@ async function initDB() {
       ('enabled', 'false'),
       ('risk_threshold', '25'),
       ('friend_threshold', '3'),
-      ('sample_size', '50')
+      ('sample_size', '50'),
+      ('roblox_cookie', '')
     ON CONFLICT (key) DO NOTHING;
 
     CREATE TABLE IF NOT EXISTS api_requests (

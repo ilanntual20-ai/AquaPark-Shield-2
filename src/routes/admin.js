@@ -380,6 +380,7 @@ router.get('/discovery/settings', async (req, res, next) => {
       riskThreshold:  parseInt(settings.risk_threshold) || 25,
       sampleSize:     parseInt(settings.sample_size) || 15,
       cronExpression: process.env.DISCOVERY_CRON || '0 3 * * *',
+      hasRobloxCookie: !!(settings.roblox_cookie && settings.roblox_cookie.trim()),
     });
   } catch (err) { next(err); }
 });
@@ -412,6 +413,23 @@ router.patch('/discovery/settings', async (req, res, next) => {
 
     logger.info('[Discovery] Settings updated', { by: req.apiKey?.name });
     res.json({ success: true });
+  } catch (err) { next(err); }
+});
+
+// POST /admin/discovery/roblox-cookie
+// Set or clear the Roblox cookie used for authenticated rescans
+router.post('/discovery/roblox-cookie', async (req, res, next) => {
+  try {
+    const { cookie } = req.body;
+    const value = typeof cookie === 'string' ? cookie.trim() : '';
+
+    await db.run(
+      "UPDATE discovery_settings SET value = $1, updated_at = NOW() WHERE key = 'roblox_cookie'",
+      [value]
+    );
+
+    logger.info(`[Discovery] Roblox cookie ${value ? 'updated' : 'cleared'}`, { by: req.apiKey?.name });
+    res.json({ success: true, hasRobloxCookie: !!value });
   } catch (err) { next(err); }
 });
 

@@ -795,6 +795,23 @@
           </div>
         </div>
 
+        <div class="card" style="border-color:rgba(226,99,99,.3);background:linear-gradient(135deg,var(--surface) 0%,rgba(226,99,99,.03) 100%)">
+          <div class="card-title" style="display:flex;align-items:center;gap:8px">
+            <span style="color:#e26363">🍪</span> Roblox Cookie for Rescans
+          </div>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:12px">
+            Store a .ROBLOSECURITY cookie to use for authenticated rescans of watched groups. This allows scanning large groups without hitting rate limits.
+          </p>
+          <div class="form-row">
+            <div class="fg">
+              <input type="password" id="roblox-cookie" placeholder="Paste .ROBLOSECURITY cookie here" />
+            </div>
+            <button class="btn btn-ghost" id="rblx-cookie-status" disabled style="min-width:80px">—</button>
+            <button class="btn btn-primary" onclick="saveRobloxCookie()">Save</button>
+            <button class="btn btn-ghost" onclick="clearRobloxCookie()">Clear</button>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
             <span>Watched Roblox Groups</span>
@@ -1562,6 +1579,13 @@ async function loadDiscoverySettings() {
     document.getElementById('disc-risk').value   = d.riskThreshold ?? 25;
     document.getElementById('disc-sample').value = d.sampleSize ?? 15;
     document.getElementById('disc-cron').textContent = `Scheduled: ${d.cronExpression || 'daily 3 AM'}`;
+
+    // Update Roblox cookie status
+    const cookieStatus = document.getElementById('rblx-cookie-status');
+    if (cookieStatus) {
+      cookieStatus.textContent = d.hasRobloxCookie ? 'Active' : 'Not set';
+      cookieStatus.style.color = d.hasRobloxCookie ? 'var(--green)' : 'var(--muted)';
+    }
   } catch (e) {
     console.error('Failed to load discovery settings', e);
   }
@@ -1610,6 +1634,39 @@ async function runDiscoveryNow() {
     btn.disabled = false;
     btn.textContent = 'Run Now';
   }
+}
+
+async function saveRobloxCookie() {
+  const input  = document.getElementById('roblox-cookie');
+  const cookie = input.value.trim();
+
+  if (!cookie) {
+    toast('Please enter a Roblox cookie.', 'error');
+    return;
+  }
+
+  try {
+    const d = await api('/admin/discovery/roblox-cookie', {
+      method: 'POST',
+      body: JSON.stringify({ cookie }),
+    });
+    input.value = '';
+    toast('Roblox cookie saved. It will be used for all watched group rescans.', 'success');
+    loadDiscoverySettings();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function clearRobloxCookie() {
+  if (!confirm('Clear the stored Roblox cookie?')) return;
+
+  try {
+    await api('/admin/discovery/roblox-cookie', {
+      method: 'POST',
+      body: JSON.stringify({ cookie: '' }),
+    });
+    toast('Roblox cookie cleared.', 'success');
+    loadDiscoverySettings();
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 // ─── API Keys ─────────────────────────────────────────────────────────────────
