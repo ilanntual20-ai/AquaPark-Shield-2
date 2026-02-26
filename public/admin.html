@@ -883,6 +883,25 @@
           </div>
 
           <div class="card">
+            <div class="card-title">Discord Server Lookup</div>
+            <div class="form-row">
+              <div class="fg">
+                <label>Server ID</label>
+                <input type="text" id="dsl-id" placeholder="e.g. 123456789012345678"
+                       onkeydown="if(event.key==='Enter')doDiscordServerLookup()" />
+              </div>
+              <button class="btn btn-primary" id="dsl-btn" onclick="doDiscordServerLookup()">Look Up</button>
+            </div>
+          </div>
+
+        </div>
+
+        <div id="dsl-results"></div>
+        <div id="dlu-results"></div>
+
+        <div class="card-row" style="margin-top:14px">
+
+          <div class="card">
             <div class="card-title">Discord Server Risk Analysis</div>
             <div class="form-row">
               <div class="fg">
@@ -897,7 +916,6 @@
         </div>
 
         <div id="dsr-results"></div>
-        <div id="dlu-results"></div>
       </div>
 
       <!-- ── API Keys ──────────────────────────────────────────────────── -->
@@ -2311,6 +2329,70 @@ async function flagDiscordUser(id, username) {
     doDiscordLookup();
   } catch (e) {
     toast(e.message, 'error');
+  }
+}
+
+async function doDiscordServerLookup() {
+  const id  = document.getElementById('dsl-id').value.trim();
+  const btn = document.getElementById('dsl-btn');
+  const box = document.getElementById('dsl-results');
+  const token = getDiscordToken();
+
+  if (!id) { toast('Enter a Discord server ID.', 'error'); return; }
+  if (!token) { toast('Set your Discord token first (at top of Lookup tab).', 'error'); return; }
+
+  btn.disabled = true; btn.textContent = 'Looking up…';
+  box.innerHTML = '<div class="card"><div class="empty">Loading…</div></div>';
+
+  try {
+    const d = await api('/admin/lookup/discord-server', {
+      method: 'POST',
+      body: JSON.stringify({ serverId: id, userToken: token }),
+    });
+
+    if (d.error) {
+      box.innerHTML = `<div class="card"><div class="empty" style="color:var(--red)">${esc(d.error)}</div></div>`;
+      return;
+    }
+
+    const created = new Date(d.createdAt).toLocaleDateString();
+
+    box.innerHTML = `
+      <div class="card">
+        <div style="display:flex;gap:16px;align-items:flex-start">
+          ${d.icon
+            ? `<img src="${esc(d.icon)}" style="width:80px;height:80px;border-radius:16px;border:1px solid var(--border)" />`
+            : '<div style="width:80px;height:80px;background:var(--surface2);border-radius:16px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:28px">${esc(d.name?.charAt(0) || '?')}</div>'}
+          <div style="flex:1">
+            <div style="font-size:18px;font-weight:700;margin-bottom:4px">${esc(d.name)}</div>
+            <div style="font-size:13px;color:var(--muted);margin-bottom:6px">${esc(d.id)}</div>
+            ${d.description ? `<div style="font-size:12px;color:var(--text-2);margin-bottom:8px">${esc(d.description)}</div>` : ''}
+            <div style="display:flex;gap:16px;font-size:12px;color:var(--text-2);flex-wrap:wrap">
+              <span><strong style="color:var(--text)">${d.memberCount?.toLocaleString() || '?'}</strong> Members</span>
+              <span><strong style="color:var(--green)">${d.presenceCount?.toLocaleString() || '?'}</strong> Online</span>
+              <span>Created: ${created}</span>
+            </div>
+          </div>
+        </div>
+
+        ${d.isWatched
+          ? `<div style="margin-top:14px;padding:10px 12px;background:var(--red-dim);border:1px solid rgba(255,69,58,.2);border-radius:8px;font-size:12.5px">
+               <span style="color:var(--red);font-weight:600">Watched Server</span>
+               <span style="color:var(--text-2)"> — Last scanned: ${d.watchInfo?.last_scanned ? new Date(d.watchInfo.last_scanned).toLocaleDateString() : 'Never'}</span>
+             </div>`
+          : `<div style="margin-top:14px;padding:10px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:12.5px;color:var(--text-2)">
+               Not on watch list
+             </div>`}
+
+        <div style="margin-top:12px;display:flex;gap:8px">
+          <button class="btn btn-ghost btn-sm" onclick="document.getElementById('dsr-id').value='${esc(d.id)}';analyzeDiscordServer()">Analyze Risk</button>
+          <button class="btn btn-ghost btn-sm" onclick="document.getElementById('ds-id').value='${esc(d.id)}';nav('scan',document.querySelector('[data-tab=scan]'))">Scan Members</button>
+        </div>
+      </div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="card"><div class="empty" style="color:var(--red)">${esc(e.message)}</div></div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Look Up';
   }
 }
 
