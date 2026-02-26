@@ -401,18 +401,44 @@ async function scanRobloxLinks(userToken, serverId) {
     // Check each member's profile for Roblox connections
     const robloxLinks = [];
     let checked = 0;
+    let skipped = 0;
 
     for (const member of members) {
       try {
-        // Get user profile with connections
-        const profile = await rateLimitedRequest(
-          client,
-          'get',
-          `/users/${member.user.id}/profile?with_mutual_guilds=false&with_mutual_friends=false`
-        );
+        // Try guild-specific member profile first (more likely to work)
+        let profile = null;
+        try {
+          profile = await rateLimitedRequest(
+            client,
+            'get',
+            `/guilds/${serverId}/members/${member.user.id}/profile?with_mutual_guilds=false`
+          );
+        } catch (guildErr) {
+          // Fall back to regular user profile
+          if (guildErr.response?.status === 403 || guildErr.response?.status === 404) {
+            try {
+              profile = await rateLimitedRequest(
+                client,
+                'get',
+                `/users/${member.user.id}/profile?with_mutual_guilds=false&with_mutual_friends=false`
+              );
+            } catch {
+              // Both failed, skip this user
+              skipped++;
+              continue;
+            }
+          } else {
+            throw guildErr;
+          }
+        }
+
+        if (!profile) {
+          skipped++;
+          continue;
+        }
 
         // Check for Roblox connection
-        const connections = profile.connected_accounts || [];
+        const connections = profile.connected_accounts || profile.user?.connected_accounts || [];
         const robloxConnection = connections.find(c => c.type === 'roblox');
 
         if (robloxConnection) {
@@ -452,6 +478,7 @@ async function scanRobloxLinks(userToken, serverId) {
         await new Promise(r => setTimeout(r, 200));
       } catch (err) {
         // Skip users whose profiles we can't access
+        skipped++;
         if (err.response?.status !== 403 && err.response?.status !== 404) {
           logger.warn(`[DiscordScanner] Failed to get profile for ${member.user.id}`, { error: err.message });
         }
@@ -460,6 +487,8 @@ async function scanRobloxLinks(userToken, serverId) {
 
     await updateScanLog(scanId, 'completed', robloxLinks.length);
 
+    logger.info(`[DiscordScanner] Roblox Links completed: ${checked} checked, ${skipped} skipped, ${robloxLinks.length} links found`);
+
     // Sort: flagged users first
     robloxLinks.sort((a, b) => b.isFlagged - a.isFlagged);
 
@@ -467,6 +496,7 @@ async function scanRobloxLinks(userToken, serverId) {
       server: serverInfo,
       totalMembers: members.length,
       checkedProfiles: checked,
+      skippedProfiles: skipped,
       robloxLinks,
       flaggedCount: robloxLinks.filter(l => l.isFlagged).length,
     };

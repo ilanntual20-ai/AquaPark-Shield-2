@@ -2590,7 +2590,9 @@ async function scanRobloxLinks() {
       box.innerHTML = `
         <div style="padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px">
           <div style="font-weight:600;margin-bottom:6px">${esc(d.server?.name || id)}</div>
-          <div style="color:var(--text-2)">No Roblox links found in ${d.checkedProfiles} profiles.</div>
+          <div style="color:var(--text-2)">
+            No Roblox links found. Checked ${d.checkedProfiles || 0} profiles${d.skippedProfiles ? `, ${d.skippedProfiles} inaccessible` : ''}.
+          </div>
         </div>`;
       return;
     }
@@ -2603,6 +2605,7 @@ async function scanRobloxLinks() {
           <div style="font-size:16px;font-weight:700;margin-bottom:4px">${esc(d.server?.name || id)}</div>
           <div style="font-size:13px;color:var(--text-2)">
             Found <strong style="color:var(--accent)">${d.robloxLinks.length}</strong> Roblox links in ${d.checkedProfiles} profiles
+            ${d.skippedProfiles ? `<span style="color:var(--muted)"> · ${d.skippedProfiles} skipped</span>` : ''}
             ${flaggedCount > 0 ? ` · <strong style="color:var(--red)">${flaggedCount} flagged</strong>` : ''}
           </div>
         </div>
