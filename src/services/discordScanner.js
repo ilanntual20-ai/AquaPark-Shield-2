@@ -1,0 +1,333 @@
+'use strict';
+
+const axios = require('axios');
+const db = require('../database');
+const logger = require('../utils/logger');
+
+const DISCORD_API = 'https://discord.com/api/v10';
+
+// Create axios instance for Discord API
+function createDiscordClient(userToken) {
+  return axios.create({
+    baseURL: DISCORD_API,
+    timeout: 15000,
+    headers: {
+      'Authorization': userToken,
+      'Content-Type': 'application/json',
+    },
+  });
+}
+
+// Rate limit handler with delay
+async function rateLimitedRequest(client, method, url, data = null, retries = 3) {
+  for (let i = 0; i < retries; i++) {
+    try {
+      const response = method === 'get'
+        ? await client.get(url)
+        : await client.post(url, data);
+      return response.data;
+    } catch (err) {
+      if (err.response?.status === 429) {
+        const retryAfter = err.response.data?.retry_after || 5;
+        logger.warn(`[DiscordScanner] Rate limited, waiting ${retryAfter}s`);
+        await new Promise(r => setTimeout(r, retryAfter * 1000));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error('Max retries exceeded');
+}
+
+// Lookup Discord user by ID
+async function lookupDiscordUser(userToken, userId) {
+  const client = createDiscordClient(userToken);
+
+  try {
+    const user = await rateLimitedRequest(client, 'get', `/users/${userId}`);
+
+    // Check if user is flagged in our DB
+    const flagRecord = await db.getOne(
+      'SELECT * FROM discord_flagged WHERE discord_id = $1',
+      [userId]
+    );
+
+    return {
+      user: {
+        id: user.id,
+        username: user.username,
+        globalName: user.global_name || null,
+        discriminator: user.discriminator,
+        avatar: user.avatar
+          ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png`
+          : null,
+        banner: user.banner
+          ? `https://cdn.discordapp.com/banners/${user.id}/${user.banner}.png`
+          : null,
+        accentColor: user.accent_color || null,
+        publicFlags: user.public_flags || 0,
+        createdAt: new Date(Number(BigInt(user.id) >> 22n) + 1420070400000).toISOString(),
+      },
+      isFlagged: !!flagRecord,
+      flagInfo: flagRecord || null,
+    };
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return { error: 'User not found', status: 404 };
+    }
+    throw err;
+  }
+}
+
+// Get Discord server info
+async function getServerInfo(userToken, serverId) {
+  const client = createDiscordClient(userToken);
+
+  try {
+    const guild = await rateLimitedRequest(client, 'get', `/guilds/${serverId}?with_counts=true`);
+    return {
+      id: guild.id,
+      name: guild.name,
+      icon: guild.icon
+        ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png`
+        : null,
+      ownerId: guild.owner_id,
+      memberCount: guild.approximate_member_count || null,
+      presenceCount: guild.approximate_presence_count || null,
+      description: guild.description || null,
+      vanityUrl: guild.vanity_url_code || null,
+      createdAt: new Date(Number(BigInt(guild.id) >> 22n) + 1420070400000).toISOString(),
+    };
+  } catch (err) {
+    if (err.response?.status === 404 || err.response?.status === 403) {
+      return { error: 'Server not found or no access', status: err.response.status };
+    }
+    throw err;
+  }
+}
+
+// Scan Discord server members
+async function scanDiscordServer(userToken, serverId, flagBy = 'admin') {
+  const client = createDiscordClient(userToken);
+  const scanId = await createScanLog('discord_server', serverId);
+
+  try {
+    // Get server info first
+    const serverInfo = await getServerInfo(userToken, serverId);
+    if (serverInfo.error) {
+      await updateScanLog(scanId, 'error', 0, serverInfo.error);
+      return { error: serverInfo.error };
+    }
+
+    // Fetch all members (paginated)
+    const members = [];
+    let after = '0';
+
+    while (true) {
+      const batch = await rateLimitedRequest(
+        client,
+        'get',
+        `/guilds/${serverId}/members?limit=1000&after=${after}`
+      );
+
+      if (!batch || batch.length === 0) break;
+
+      members.push(...batch);
+      after = batch[batch.length - 1].user.id;
+
+      logger.info(`[DiscordScanner] Fetched ${members.length} members from ${serverInfo.name}`);
+
+      // Small delay to avoid rate limits
+      await new Promise(r => setTimeout(r, 500));
+
+      if (batch.length < 1000) break;
+    }
+
+    // Update or insert watched server
+    await db.run(`
+      INSERT INTO watched_servers (server_id, server_name, member_count, last_scanned)
+      VALUES ($1, $2, $3, NOW())
+      ON CONFLICT (server_id) DO UPDATE SET
+        server_name = $2,
+        member_count = $3,
+        last_scanned = NOW()
+    `, [serverId, serverInfo.name, members.length]);
+
+    // Cross-reference with existing flagged Discord users
+    const memberIds = members.map(m => m.user.id);
+    const flaggedInDb = memberIds.length > 0
+      ? await db.getAll(
+          'SELECT discord_id, discord_username FROM discord_flagged WHERE discord_id = ANY($1::text[])',
+          [memberIds]
+        )
+      : [];
+
+    await updateScanLog(scanId, 'completed', members.length);
+
+    return {
+      server: serverInfo,
+      totalMembers: members.length,
+      flaggedInServer: flaggedInDb.length,
+      flaggedMembers: flaggedInDb,
+      members: members.map(m => ({
+        id: m.user.id,
+        username: m.user.username,
+        globalName: m.user.global_name || null,
+        joinedAt: m.joined_at,
+        roles: m.roles,
+      })),
+    };
+  } catch (err) {
+    await updateScanLog(scanId, 'error', 0, err.message);
+    throw err;
+  }
+}
+
+// Discord server risk analysis
+async function analyzeServerRisk(userToken, serverId) {
+  const client = createDiscordClient(userToken);
+
+  try {
+    // Get server info
+    const serverInfo = await getServerInfo(userToken, serverId);
+    if (serverInfo.error) {
+      return { error: serverInfo.error };
+    }
+
+    // Fetch members
+    const members = [];
+    let after = '0';
+
+    while (true) {
+      const batch = await rateLimitedRequest(
+        client,
+        'get',
+        `/guilds/${serverId}/members?limit=1000&after=${after}`
+      );
+
+      if (!batch || batch.length === 0) break;
+      members.push(...batch);
+      after = batch[batch.length - 1].user.id;
+      await new Promise(r => setTimeout(r, 500));
+      if (batch.length < 1000) break;
+    }
+
+    const memberIds = members.map(m => m.user.id);
+
+    // Check how many members are flagged
+    const flaggedMembers = memberIds.length > 0
+      ? await db.getAll(
+          'SELECT discord_id, discord_username, notes FROM discord_flagged WHERE discord_id = ANY($1::text[])',
+          [memberIds]
+        )
+      : [];
+
+    // Check if any members are in other watched servers
+    const watchedServers = await db.getAll('SELECT server_id, server_name FROM watched_servers');
+
+    // Calculate risk percentage
+    const flaggedCount = flaggedMembers.length;
+    const percentage = members.length > 0
+      ? Math.round((flaggedCount / members.length) * 1000) / 10
+      : 0;
+
+    // Risk classification
+    let risk;
+    if (percentage >= 40) risk = 'Very High';
+    else if (percentage >= 20) risk = 'High';
+    else if (percentage >= 5) risk = 'Moderate';
+    else risk = 'Low';
+
+    // Check server age (newer servers can be more suspicious)
+    const serverCreated = new Date(Number(BigInt(serverId) >> 22n) + 1420070400000);
+    const serverAgeMonths = (Date.now() - serverCreated.getTime()) / (1000 * 60 * 60 * 24 * 30);
+
+    // Risk factors
+    const riskFactors = [];
+    if (percentage >= 5) riskFactors.push(`${percentage}% of members are flagged`);
+    if (serverAgeMonths < 1) riskFactors.push('Server is less than 1 month old');
+    if (serverAgeMonths < 3) riskFactors.push('Server is less than 3 months old');
+    if (!serverInfo.description) riskFactors.push('No server description');
+
+    return {
+      server: serverInfo,
+      analysis: {
+        totalMembers: members.length,
+        flaggedCount,
+        percentage,
+        risk,
+        riskFactors,
+        serverAgeMonths: Math.round(serverAgeMonths * 10) / 10,
+      },
+      flaggedMembers: flaggedMembers.slice(0, 100), // Limit to first 100
+    };
+  } catch (err) {
+    throw err;
+  }
+}
+
+// Flag Discord users from a server
+async function flagServerMembers(userToken, serverId, reason, flagBy = 'admin') {
+  const scanResult = await scanDiscordServer(userToken, serverId, flagBy);
+
+  if (scanResult.error) {
+    return scanResult;
+  }
+
+  let flaggedCount = 0;
+
+  for (const member of scanResult.members) {
+    try {
+      await db.run(`
+        INSERT INTO discord_flagged (discord_id, discord_username, server_id, server_name, flagged_by, notes)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (discord_id) DO UPDATE SET
+          discord_username = $2,
+          server_id = $3,
+          server_name = $4,
+          notes = COALESCE(discord_flagged.notes || ' | ', '') || $6
+      `, [
+        member.id,
+        member.username,
+        serverId,
+        scanResult.server.name,
+        flagBy,
+        reason || 'Member of flagged server'
+      ]);
+      flaggedCount++;
+    } catch (err) {
+      logger.error(`[DiscordScanner] Failed to flag user ${member.id}`, { error: err.message });
+    }
+  }
+
+  return {
+    server: scanResult.server,
+    totalMembers: scanResult.totalMembers,
+    flaggedCount,
+  };
+}
+
+// Helper: Create scan log
+async function createScanLog(scanType, targetId, targetName = null) {
+  const result = await db.run(
+    'INSERT INTO scan_logs (scan_type, target_id, target_name) VALUES ($1, $2, $3) RETURNING id',
+    [scanType, targetId, targetName]
+  );
+  return result.rows[0].id;
+}
+
+// Helper: Update scan log
+async function updateScanLog(scanId, status, totalFound, errorMessage = null) {
+  await db.run(
+    'UPDATE scan_logs SET status = $1, total_found = $2, completed_at = NOW(), error_message = $3 WHERE id = $4',
+    [status, totalFound, errorMessage, scanId]
+  );
+}
+
+module.exports = {
+  lookupDiscordUser,
+  getServerInfo,
+  scanDiscordServer,
+  analyzeServerRisk,
+  flagServerMembers,
+};

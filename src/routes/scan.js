@@ -7,7 +7,8 @@ const { requireAdmin }    = require('../middleware/auth');
 const { adminLimiter }    = require('../middleware/rateLimiter');
 const { scanGroup }       = require('../services/robloxScanner');
 const { rescanAllGroups } = require('../services/scheduler');
-const logger                       = require('../utils/logger');
+const { scanDiscordServer, flagServerMembers } = require('../services/discordScanner');
+const logger              = require('../utils/logger');
 
 router.use(adminLimiter, requireAdmin);
 
@@ -50,6 +51,48 @@ router.post('/rescan-all', async (req, res) => {
   rescanAllGroups().catch((err) =>
     logger.error('[ScanRoute] Rescan-all failed', { error: err.message })
   );
+});
+
+// ─── POST /admin/scan/discord-server ─────────────────────────────────────────
+// Scan a Discord server for members (requires user token)
+// Body: { "serverId": "123456789", "userToken": "...", "reason": "...", "flagMembers": false }
+router.post('/discord-server', async (req, res) => {
+  const { serverId, userToken, reason, flagMembers } = req.body;
+
+  if (!serverId || !/^\d+$/.test(String(serverId))) {
+    return res.status(400).json({ error: 'A valid numeric serverId is required' });
+  }
+
+  if (!userToken || typeof userToken !== 'string') {
+    return res.status(400).json({ error: 'A Discord user token is required' });
+  }
+
+  const by = req.apiKey?.name || 'admin';
+
+  // If flagMembers is true, flag all members
+  if (flagMembers) {
+    res.json({
+      success: true,
+      message: `Scanning and flagging members of Discord server ${serverId}. Check /admin/scans for progress.`,
+    });
+
+    flagServerMembers(userToken.trim(), String(serverId), reason, by).catch((err) =>
+      logger.error(`[ScanRoute] Discord server flag failed: ${serverId}`, { error: err.message })
+    );
+    return;
+  }
+
+  // Otherwise just scan without flagging
+  try {
+    const result = await scanDiscordServer(userToken.trim(), String(serverId), by);
+    res.json({
+      success: true,
+      ...result,
+    });
+  } catch (err) {
+    logger.error(`[ScanRoute] Discord server scan failed: ${serverId}`, { error: err.message });
+    res.status(500).json({ error: 'Failed to scan Discord server', details: err.message });
+  }
 });
 
 module.exports = router;

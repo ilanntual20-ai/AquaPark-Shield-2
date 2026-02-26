@@ -8,6 +8,7 @@ const db               = require('../database');
 const { requireAdmin } = require('../middleware/auth');
 const { adminLimiter } = require('../middleware/rateLimiter');
 const logger           = require('../utils/logger');
+const { lookupDiscordUser, getServerInfo, analyzeServerRisk } = require('../services/discordScanner');
 
 router.use(adminLimiter, requireAdmin);
 
@@ -297,6 +298,129 @@ router.get('/:robloxId', async (req, res, next) => {
     });
 
   } catch (err) { next(err); }
+});
+
+// ─── POST /admin/lookup/discord-user ─────────────────────────────────────────
+// Lookup a Discord user by ID
+// Body: { discordId: string, userToken: string }
+router.post('/discord-user', async (req, res, next) => {
+  try {
+    const { discordId, userToken } = req.body;
+
+    if (!discordId || !/^\d+$/.test(String(discordId))) {
+      return res.status(400).json({ error: 'A valid numeric discordId is required' });
+    }
+
+    if (!userToken || typeof userToken !== 'string') {
+      return res.status(400).json({ error: 'A Discord user token is required' });
+    }
+
+    const result = await lookupDiscordUser(userToken.trim(), String(discordId));
+
+    if (result.error) {
+      return res.status(result.status || 500).json({ error: result.error });
+    }
+
+    res.json(result);
+  } catch (err) {
+    logger.error('[Lookup] Discord user lookup failed', { error: err.message });
+    next(err);
+  }
+});
+
+// ─── POST /admin/lookup/discord-server ───────────────────────────────────────
+// Get Discord server info
+// Body: { serverId: string, userToken: string }
+router.post('/discord-server', async (req, res, next) => {
+  try {
+    const { serverId, userToken } = req.body;
+
+    if (!serverId || !/^\d+$/.test(String(serverId))) {
+      return res.status(400).json({ error: 'A valid numeric serverId is required' });
+    }
+
+    if (!userToken || typeof userToken !== 'string') {
+      return res.status(400).json({ error: 'A Discord user token is required' });
+    }
+
+    const result = await getServerInfo(userToken.trim(), String(serverId));
+
+    if (result.error) {
+      return res.status(result.status || 500).json({ error: result.error });
+    }
+
+    // Check if server is watched
+    const watched = await db.getOne(
+      'SELECT * FROM watched_servers WHERE server_id = $1',
+      [serverId]
+    );
+
+    res.json({
+      ...result,
+      isWatched: !!watched,
+      watchInfo: watched || null,
+    });
+  } catch (err) {
+    logger.error('[Lookup] Discord server lookup failed', { error: err.message });
+    next(err);
+  }
+});
+
+// ─── POST /admin/lookup/discord-server-risk ──────────────────────────────────
+// Analyze Discord server risk
+// Body: { serverId: string, userToken: string }
+router.post('/discord-server-risk', async (req, res, next) => {
+  try {
+    const { serverId, userToken } = req.body;
+
+    if (!serverId || !/^\d+$/.test(String(serverId))) {
+      return res.status(400).json({ error: 'A valid numeric serverId is required' });
+    }
+
+    if (!userToken || typeof userToken !== 'string') {
+      return res.status(400).json({ error: 'A Discord user token is required' });
+    }
+
+    const result = await analyzeServerRisk(userToken.trim(), String(serverId));
+
+    if (result.error) {
+      return res.status(500).json({ error: result.error });
+    }
+
+    res.json(result);
+  } catch (err) {
+    logger.error('[Lookup] Discord server risk analysis failed', { error: err.message });
+    next(err);
+  }
+});
+
+// ─── POST /admin/lookup/flag-discord-user ────────────────────────────────────
+// Flag a Discord user
+// Body: { discordId: string, username?: string, serverId?: string, serverName?: string, notes?: string }
+router.post('/flag-discord-user', async (req, res, next) => {
+  try {
+    const { discordId, username, serverId, serverName, notes } = req.body;
+
+    if (!discordId || !/^\d+$/.test(String(discordId))) {
+      return res.status(400).json({ error: 'A valid numeric discordId is required' });
+    }
+
+    const by = req.apiKey?.name || 'admin';
+
+    await db.run(`
+      INSERT INTO discord_flagged (discord_id, discord_username, server_id, server_name, flagged_by, notes)
+      VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT (discord_id) DO UPDATE SET
+        discord_username = COALESCE($2, discord_flagged.discord_username),
+        server_id = COALESCE($3, discord_flagged.server_id),
+        server_name = COALESCE($4, discord_flagged.server_name),
+        notes = COALESCE($6, discord_flagged.notes)
+    `, [discordId, username || null, serverId || null, serverName || null, by, notes || null]);
+
+    res.json({ success: true, message: `Discord user ${discordId} flagged` });
+  } catch (err) {
+    next(err);
+  }
 });
 
 module.exports = router;
