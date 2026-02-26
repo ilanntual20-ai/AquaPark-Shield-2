@@ -2362,7 +2362,7 @@ async function doDiscordServerLookup() {
         <div style="display:flex;gap:16px;align-items:flex-start">
           ${d.icon
             ? `<img src="${esc(d.icon)}" style="width:80px;height:80px;border-radius:16px;border:1px solid var(--border)" />`
-            : '<div style="width:80px;height:80px;background:var(--surface2);border-radius:16px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:28px">${esc(d.name?.charAt(0) || '?')}</div>'}
+            : `<div style="width:80px;height:80px;background:var(--surface2);border-radius:16px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:28px">${esc(d.name?.charAt(0) || '?')}</div>`}
           <div style="flex:1">
             <div style="font-size:18px;font-weight:700;margin-bottom:4px">${esc(d.name)}</div>
             <div style="font-size:13px;color:var(--muted);margin-bottom:6px">${esc(d.id)}</div>
