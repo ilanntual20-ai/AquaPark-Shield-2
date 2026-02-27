@@ -712,10 +712,18 @@
               <span>Use Roblox Cookie <span style="color:var(--muted);font-weight:400">(for private groups)</span></span>
             </label>
             <div id="sg-cookie-wrap" style="display:none;margin-top:10px">
-              <input type="password" id="sg-cookie" placeholder=".ROBLOSECURITY cookie value" style="max-width:400px" />
-              <p style="font-size:11px;color:var(--muted);margin-top:6px">
-                Cookie is only used for this scan and not stored.
-              </p>
+              <div id="sg-stored-cookie-opt" style="display:none;margin-bottom:10px">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+                  <input type="checkbox" id="sg-use-stored" checked onchange="toggleStoredCookie()" />
+                  <span>Use stored cookie <span style="color:var(--green)">●</span></span>
+                </label>
+              </div>
+              <div id="sg-manual-cookie-wrap">
+                <input type="password" id="sg-cookie" placeholder=".ROBLOSECURITY cookie value" style="max-width:400px" />
+                <p style="font-size:11px;color:var(--muted);margin-top:6px">
+                  Cookie is only used for this scan and not stored.
+                </p>
+              </div>
             </div>
           </div>
           <button class="btn btn-primary" id="sg-btn" onclick="scanGroup()">Start Scan</button>
@@ -1426,26 +1434,50 @@ async function unflagDiscord(id) {
 }
 
 // ─── Scan ────────────────────────────────────────────────────────────────────
+let hasStoredRobloxCookie = false;
+
 function toggleCookieInput() {
   const checked = document.getElementById('sg-use-cookie').checked;
   document.getElementById('sg-cookie-wrap').style.display = checked ? 'block' : 'none';
+
+  // Show stored cookie option if one is available
+  const storedOpt = document.getElementById('sg-stored-cookie-opt');
+  const manualWrap = document.getElementById('sg-manual-cookie-wrap');
+
+  if (checked && hasStoredRobloxCookie) {
+    storedOpt.style.display = 'block';
+    document.getElementById('sg-use-stored').checked = true;
+    manualWrap.style.display = 'none';
+  } else {
+    storedOpt.style.display = 'none';
+    manualWrap.style.display = 'block';
+  }
+
   if (!checked) document.getElementById('sg-cookie').value = '';
 }
 
+function toggleStoredCookie() {
+  const useStored = document.getElementById('sg-use-stored').checked;
+  document.getElementById('sg-manual-cookie-wrap').style.display = useStored ? 'none' : 'block';
+  if (useStored) document.getElementById('sg-cookie').value = '';
+}
+
 async function scanGroup() {
-  const id        = document.getElementById('sg-id').value.trim();
-  const reason    = document.getElementById('sg-reason').value.trim();
-  const useCookie = document.getElementById('sg-use-cookie').checked;
-  const cookie    = useCookie ? document.getElementById('sg-cookie').value.trim() : '';
-  const btn       = document.getElementById('sg-btn');
+  const id          = document.getElementById('sg-id').value.trim();
+  const reason      = document.getElementById('sg-reason').value.trim();
+  const useCookie   = document.getElementById('sg-use-cookie').checked;
+  const useStored   = hasStoredRobloxCookie && document.getElementById('sg-use-stored')?.checked;
+  const cookie      = useCookie && !useStored ? document.getElementById('sg-cookie').value.trim() : '';
+  const btn         = document.getElementById('sg-btn');
 
   if (!id) { toast('Enter a group ID.', 'error'); return; }
-  if (useCookie && !cookie) { toast('Enter your Roblox cookie or uncheck the option.', 'error'); return; }
+  if (useCookie && !useStored && !cookie) { toast('Enter your Roblox cookie or use the stored one.', 'error'); return; }
 
   btn.disabled = true; btn.textContent = 'Starting…';
   try {
     const body = { groupId: id, reason };
-    if (cookie) body.cookie = cookie;
+    if (useStored) body.useStoredCookie = true;
+    else if (cookie) body.cookie = cookie;
 
     await api('/admin/scan/group', { method: 'POST', body: JSON.stringify(body) });
     document.getElementById('sg-id').value     = '';
@@ -1453,7 +1485,8 @@ async function scanGroup() {
     document.getElementById('sg-cookie').value = '';
     document.getElementById('sg-use-cookie').checked = false;
     toggleCookieInput();
-    toast(`Group ${id} scan started${cookie ? ' (with cookie)' : ''}! Check Scan Logs for status.`, 'success');
+    const cookieMsg = useStored ? ' (with stored cookie)' : (cookie ? ' (with cookie)' : '');
+    toast(`Group ${id} scan started${cookieMsg}! Check Scan Logs for status.`, 'success');
     loadGroups();
     loadScanLogs(1);
   } catch (e) { toast(e.message, 'error'); }
@@ -1581,6 +1614,7 @@ async function loadDiscoverySettings() {
     document.getElementById('disc-cron').textContent = `Scheduled: ${d.cronExpression || 'daily 3 AM'}`;
 
     // Update Roblox cookie status
+    hasStoredRobloxCookie = !!d.hasRobloxCookie;
     const cookieStatus = document.getElementById('rblx-cookie-status');
     if (cookieStatus) {
       cookieStatus.textContent = d.hasRobloxCookie ? 'Active' : 'Not set';

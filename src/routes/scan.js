@@ -3,6 +3,7 @@
 const express = require('express');
 const router  = express.Router();
 
+const db                  = require('../database');
 const { requireAdmin }    = require('../middleware/auth');
 const { adminLimiter }    = require('../middleware/rateLimiter');
 const { scanGroup }       = require('../services/robloxScanner');
@@ -14,9 +15,9 @@ router.use(adminLimiter, requireAdmin);
 
 // ─── POST /admin/scan/group ───────────────────────────────────────────────────
 // Start an async scan of a Roblox group.
-// Body: { "groupId": "12345678", "reason": "...", "cookie": "..." }
+// Body: { "groupId": "12345678", "reason": "...", "cookie": "...", "useStoredCookie": true }
 router.post('/group', async (req, res) => {
-  const { groupId, reason, cookie } = req.body;
+  const { groupId, reason, cookie, useStoredCookie } = req.body;
 
   if (!groupId || !/^\d+$/.test(String(groupId))) {
     return res.status(400).json({ error: 'A valid numeric groupId is required' });
@@ -24,7 +25,20 @@ router.post('/group', async (req, res) => {
 
   const by         = req.apiKey?.name || 'admin';
   const scanReason = typeof reason === 'string' ? reason.trim() : '';
-  const rblxCookie = typeof cookie === 'string' && cookie.trim() ? cookie.trim() : null;
+
+  // Get cookie: either from request body or from stored settings
+  let rblxCookie = null;
+  if (useStoredCookie) {
+    const cookieSetting = await db.getOne(
+      "SELECT value FROM discovery_settings WHERE key = 'roblox_cookie'"
+    );
+    rblxCookie = cookieSetting?.value?.trim() || null;
+    if (!rblxCookie) {
+      return res.status(400).json({ error: 'No stored Roblox cookie found. Please save one first.' });
+    }
+  } else if (typeof cookie === 'string' && cookie.trim()) {
+    rblxCookie = cookie.trim();
+  }
 
   // Acknowledge immediately — scan runs in the background
   res.json({
