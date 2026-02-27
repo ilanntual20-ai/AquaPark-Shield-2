@@ -846,6 +846,7 @@
           <li>Create a new <code>Script</code> (not LocalScript)</li>
           <li>Copy the code below and paste it into the script</li>
           <li>Replace <code>YOUR_API_KEY_HERE</code> with your actual API key</li>
+          <li>Optional: Add a Discord webhook URL to receive kick notifications</li>
           <li>Publish your game — Shield is now active</li>
         </ol>
       </div>
@@ -858,30 +859,54 @@
       <div class="code-block">
         <pre><span class="comment">-- Shield by Technified</span>
 <span class="comment">-- Replace YOUR_API_KEY_HERE with your actual API key</span>
+<span class="comment">-- Optional: Add your Discord webhook URL for notifications</span>
 
 <span class="keyword">local</span> HttpService = game:GetService(<span class="string">"HttpService"</span>)
 <span class="keyword">local</span> Players = game:GetService(<span class="string">"Players"</span>)
 
 <span class="keyword">local</span> API_KEY = <span class="highlight">"YOUR_API_KEY_HERE"</span>
 <span class="keyword">local</span> SHIELD_URL = <span class="string">"https://shield.technified.xyz/api/check"</span>
+<span class="keyword">local</span> WEBHOOK_URL = <span class="string">""</span> <span class="comment">-- Leave empty to disable notifications</span>
+
+<span class="keyword">local function</span> sendWebhook(player, reason)
+    <span class="keyword">if</span> WEBHOOK_URL == <span class="string">""</span> <span class="keyword">then return end</span>
+    pcall(<span class="keyword">function</span>()
+        HttpService:RequestAsync({
+            Url = WEBHOOK_URL,
+            Method = <span class="string">"POST"</span>,
+            Headers = { [<span class="string">"Content-Type"</span>] = <span class="string">"application/json"</span> },
+            Body = HttpService:JSONEncode({
+                embeds = {{
+                    title = <span class="string">"Player Kicked"</span>,
+                    color = 15158332,
+                    fields = {
+                        { name = <span class="string">"Player"</span>, value = player.Name, inline = <span class="keyword">true</span> },
+                        { name = <span class="string">"User ID"</span>, value = tostring(player.UserId), inline = <span class="keyword">true</span> },
+                        { name = <span class="string">"Reason"</span>, value = reason <span class="keyword">or</span> <span class="string">"NSFW / Condo Activity"</span>, inline = <span class="keyword">false</span> }
+                    },
+                    timestamp = DateTime.now():ToIsoDate()
+                }}
+            })
+        })
+    <span class="keyword">end</span>)
+<span class="keyword">end</span>
 
 <span class="keyword">local function</span> checkPlayer(player)
     <span class="keyword">local</span> success, result = pcall(<span class="keyword">function</span>()
         <span class="keyword">local</span> response = HttpService:RequestAsync({
             Url = SHIELD_URL .. <span class="string">"/"</span> .. tostring(player.UserId),
             Method = <span class="string">"GET"</span>,
-            Headers = {
-                [<span class="string">"X-API-Key"</span>] = API_KEY
-            }
+            Headers = { [<span class="string">"X-API-Key"</span>] = API_KEY }
         })
         <span class="keyword">return</span> HttpService:JSONDecode(response.Body)
     <span class="keyword">end</span>)
 
     <span class="keyword">if</span> success <span class="keyword">and</span> result.flagged <span class="keyword">then</span>
+        sendWebhook(player, result.reason)
         player:Kick(<span class="string">[[
 [SHIELD]
 
-You have been permanently banned from this game.
+You have been kicked from this game.
 
 Reason: NSFW / Condo Activity
 
@@ -1043,30 +1068,54 @@ Players.PlayerAdded:Connect(checkPlayer)
     function copyTemplate() {
       const code = `-- Shield by Technified
 -- Replace YOUR_API_KEY_HERE with your actual API key
+-- Optional: Add your Discord webhook URL for notifications
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
 local API_KEY = "YOUR_API_KEY_HERE"
 local SHIELD_URL = "https://shield.technified.xyz/api/check"
+local WEBHOOK_URL = "" -- Leave empty to disable notifications
+
+local function sendWebhook(player, reason)
+    if WEBHOOK_URL == "" then return end
+    pcall(function()
+        HttpService:RequestAsync({
+            Url = WEBHOOK_URL,
+            Method = "POST",
+            Headers = { ["Content-Type"] = "application/json" },
+            Body = HttpService:JSONEncode({
+                embeds = {{
+                    title = "Player Kicked",
+                    color = 15158332,
+                    fields = {
+                        { name = "Player", value = player.Name, inline = true },
+                        { name = "User ID", value = tostring(player.UserId), inline = true },
+                        { name = "Reason", value = reason or "NSFW / Condo Activity", inline = false }
+                    },
+                    timestamp = DateTime.now():ToIsoDate()
+                }}
+            })
+        })
+    end)
+end
 
 local function checkPlayer(player)
     local success, result = pcall(function()
         local response = HttpService:RequestAsync({
             Url = SHIELD_URL .. "/" .. tostring(player.UserId),
             Method = "GET",
-            Headers = {
-                ["X-API-Key"] = API_KEY
-            }
+            Headers = { ["X-API-Key"] = API_KEY }
         })
         return HttpService:JSONDecode(response.Body)
     end)
 
     if success and result.flagged then
+        sendWebhook(player, result.reason)
         player:Kick([[
 [SHIELD]
 
-You have been permanently banned from this game.
+You have been kicked from this game.
 
 Reason: NSFW / Condo Activity
 
