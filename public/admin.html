@@ -1721,7 +1721,7 @@ async function loadSassFindings() {
       return;
     }
     tbody.innerHTML = d.findings.map(f => {
-      const sourceInfo = f.source_info ? JSON.parse(f.source_info) : {};
+      const sourceInfo = f.source_info || {};
       const confidenceColor = f.confidence >= 70 ? 'var(--green)' : f.confidence >= 40 ? 'var(--warning)' : 'var(--muted)';
       return `
       <tr data-finding-id="${f.id}">

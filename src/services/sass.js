@@ -13,6 +13,25 @@ const ROBLOX_API = 'https://users.roblox.com/v1';
 const FRIENDS_API = 'https://friends.roblox.com/v1';
 const GROUPS_API = 'https://groups.roblox.com/v1';
 
+// Suspicious keywords for bio scanning (lowercase)
+const BIO_KEYWORDS = [
+  'condo', 'c0ndo', 'c0nd0', 'condos',
+  'r34', 'rule34', 'rule 34',
+  'nsfw', 'n5fw', 'nsfv',
+  '18+', '18 +', 'adults only',
+  'scented', 'scentedcon', 'scented con',
+  'r63', 'r 63',
+  'morph', 'morphs',
+  'e-girl', 'egirl', 'e-boy', 'eboy',
+  'edating', 'e-dating', 'e dating',
+  'slender', 'slenders',
+  'cnp', 'copy and paste',
+  'discord.gg', 'dsc.gg', 'discord gg',
+  'private games', 'private game',
+  'dm for', 'dm me for',
+  'selling', 'sell acc',
+];
+
 // ─── Helper Functions ────────────────────────────────────────────────────────
 
 async function sleep(ms) {
@@ -63,6 +82,32 @@ async function getGroupMembers(groupId, limit = 100) {
     logger.debug(`[SASS] Failed to get members for group ${groupId}: ${err.message}`);
     return [];
   }
+}
+
+async function getUserProfile(userId) {
+  try {
+    const res = await axios.get(`${ROBLOX_API}/users/${userId}`, {
+      timeout: 10000,
+    });
+    return res.data || null;
+  } catch (err) {
+    logger.debug(`[SASS] Failed to get profile for ${userId}: ${err.message}`);
+    return null;
+  }
+}
+
+function checkBioKeywords(bio) {
+  if (!bio || typeof bio !== 'string') return [];
+  const lowerBio = bio.toLowerCase();
+  const foundKeywords = [];
+
+  for (const keyword of BIO_KEYWORDS) {
+    if (lowerBio.includes(keyword)) {
+      foundKeywords.push(keyword);
+    }
+  }
+
+  return foundKeywords;
 }
 
 async function isUserFlagged(userId) {
@@ -230,6 +275,65 @@ async function analyzeGroupMemberships(sampleSize = 30) {
 }
 
 /**
+ * Scan bios of friends of flagged users for suspicious keywords
+ */
+async function scanBiosForKeywords(sampleSize = 20) {
+  logger.info(`[SASS] Starting bio keyword scan (sample: ${sampleSize})`);
+
+  const flaggedUsers = await getFlaggedUserSample(sampleSize);
+  const checkedUsers = new Set();
+  let savedCount = 0;
+
+  for (const user of flaggedUsers) {
+    await sleep(500);
+
+    const friends = await getUserFriends(user.roblox_id);
+
+    for (const friend of friends.slice(0, 30)) { // Limit friends per user
+      // Skip if already checked or flagged
+      if (checkedUsers.has(friend.id)) continue;
+      if (await isUserFlagged(friend.id)) continue;
+      if (await findingExists('user', friend.id)) continue;
+
+      checkedUsers.add(friend.id);
+
+      await sleep(300);
+      const profile = await getUserProfile(friend.id);
+      if (!profile || !profile.description) continue;
+
+      const foundKeywords = checkBioKeywords(profile.description);
+      if (foundKeywords.length === 0) continue;
+
+      // Calculate confidence based on number of keywords found
+      const confidence = Math.min(100, 50 + (foundKeywords.length * 15));
+
+      const reason = `Suspicious bio keywords: ${foundKeywords.slice(0, 5).join(', ')}`;
+
+      const saved = await saveFinding(
+        'user',
+        friend.id,
+        friend.name,
+        reason,
+        confidence,
+        {
+          keywords: foundKeywords,
+          bioPreview: profile.description.substring(0, 200),
+          connectedTo: user.roblox_username || user.roblox_id,
+        }
+      );
+
+      if (saved) {
+        savedCount++;
+        logger.debug(`[SASS] Found suspicious bio: ${friend.name} (${foundKeywords.join(', ')})`);
+      }
+    }
+  }
+
+  logger.info(`[SASS] Bio scan complete. Found ${savedCount} users with suspicious bios.`);
+  return savedCount;
+}
+
+/**
  * Deep analyze a specific group to find more flagged users
  */
 async function deepAnalyzeGroup(groupId) {
@@ -293,13 +397,14 @@ async function deepAnalyzeGroup(groupId) {
  * Run a full SASS scan
  */
 async function runFullScan(options = {}) {
-  const { userSampleSize = 30, groupSampleSize = 30 } = options;
+  const { userSampleSize = 30, groupSampleSize = 30, bioSampleSize = 20 } = options;
 
   logger.info('[SASS] Starting full scan');
 
   const results = {
     usersFound: 0,
     groupsFound: 0,
+    biosFound: 0,
     startedAt: new Date(),
     completedAt: null,
   };
@@ -308,9 +413,11 @@ async function runFullScan(options = {}) {
     results.usersFound = await analyzeUserNetworks(userSampleSize);
     await sleep(2000);
     results.groupsFound = await analyzeGroupMemberships(groupSampleSize);
+    await sleep(2000);
+    results.biosFound = await scanBiosForKeywords(bioSampleSize);
     results.completedAt = new Date();
 
-    logger.info(`[SASS] Full scan complete. Users: ${results.usersFound}, Groups: ${results.groupsFound}`);
+    logger.info(`[SASS] Full scan complete. Users: ${results.usersFound}, Groups: ${results.groupsFound}, Bios: ${results.biosFound}`);
   } catch (err) {
     logger.error(`[SASS] Scan failed: ${err.message}`);
     throw err;
@@ -421,6 +528,7 @@ module.exports = {
   runFullScan,
   analyzeUserNetworks,
   analyzeGroupMemberships,
+  scanBiosForKeywords,
   deepAnalyzeGroup,
   getFindings,
   getFindingStats,
