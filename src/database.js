@@ -165,6 +165,26 @@ async function initDB() {
 
     ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS roblox_group_id TEXT;
     ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS discord_id TEXT;
+
+    -- SASS (Shield Automatic Search System) findings
+    CREATE TABLE IF NOT EXISTS sass_findings (
+      id              SERIAL PRIMARY KEY,
+      type            TEXT NOT NULL,  -- 'user' or 'group'
+      target_id       TEXT NOT NULL,
+      target_name     TEXT,
+      reason          TEXT NOT NULL,
+      confidence      INTEGER DEFAULT 0,  -- 0-100 confidence score
+      source_info     JSONB,              -- details about how it was found
+      status          TEXT DEFAULT 'pending',  -- pending, approved, rejected
+      found_at        TIMESTAMPTZ DEFAULT NOW(),
+      reviewed_at     TIMESTAMPTZ,
+      reviewed_by     TEXT,
+      UNIQUE(type, target_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sass_status ON sass_findings(status);
+    CREATE INDEX IF NOT EXISTS idx_sass_type ON sass_findings(type);
+    CREATE INDEX IF NOT EXISTS idx_sass_found_at ON sass_findings(found_at DESC);
   `);
 
   logger.info('[DB] Schema ready');

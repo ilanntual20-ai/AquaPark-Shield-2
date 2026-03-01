@@ -366,59 +366,22 @@ router.get('/scans', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// ─── Auto-Discovery ──────────────────────────────────────────────────────────
-const { runDiscovery } = require('../services/autoDiscovery');
+// ─── Roblox Cookie ───────────────────────────────────────────────────────────
 
-// GET /admin/discovery/settings
-router.get('/discovery/settings', async (req, res, next) => {
+// GET /admin/roblox-cookie/status
+router.get('/roblox-cookie/status', async (req, res, next) => {
   try {
-    const rows = await db.getAll('SELECT key, value FROM discovery_settings');
-    const settings = Object.fromEntries(rows.map(r => [r.key, r.value]));
-
-    res.json({
-      enabled:        settings.enabled === 'true',
-      riskThreshold:  parseInt(settings.risk_threshold) || 25,
-      sampleSize:     parseInt(settings.sample_size) || 15,
-      cronExpression: process.env.DISCOVERY_CRON || '0 3 * * *',
-      hasRobloxCookie: !!(settings.roblox_cookie && settings.roblox_cookie.trim()),
-    });
+    const cookieSetting = await db.getOne(
+      "SELECT value FROM discovery_settings WHERE key = 'roblox_cookie'"
+    );
+    const hasRobloxCookie = !!(cookieSetting?.value?.trim());
+    res.json({ hasRobloxCookie });
   } catch (err) { next(err); }
 });
 
-// PATCH /admin/discovery/settings
-router.patch('/discovery/settings', async (req, res, next) => {
-  try {
-    const { enabled, riskThreshold, sampleSize } = req.body;
-
-    if (enabled !== undefined) {
-      await db.run(
-        "UPDATE discovery_settings SET value = $1, updated_at = NOW() WHERE key = 'enabled'",
-        [String(!!enabled)]
-      );
-    }
-    if (riskThreshold !== undefined) {
-      const val = Math.max(5, Math.min(80, parseInt(riskThreshold) || 25));
-      await db.run(
-        "UPDATE discovery_settings SET value = $1, updated_at = NOW() WHERE key = 'risk_threshold'",
-        [String(val)]
-      );
-    }
-    if (sampleSize !== undefined) {
-      const val = Math.max(5, Math.min(50, parseInt(sampleSize) || 15));
-      await db.run(
-        "UPDATE discovery_settings SET value = $1, updated_at = NOW() WHERE key = 'sample_size'",
-        [String(val)]
-      );
-    }
-
-    logger.info('[Discovery] Settings updated', { by: req.apiKey?.name });
-    res.json({ success: true });
-  } catch (err) { next(err); }
-});
-
-// POST /admin/discovery/roblox-cookie
+// POST /admin/roblox-cookie
 // Set or clear the Roblox cookie used for authenticated rescans
-router.post('/discovery/roblox-cookie', async (req, res, next) => {
+router.post('/roblox-cookie', async (req, res, next) => {
   try {
     const { cookie } = req.body;
     const value = typeof cookie === 'string' ? cookie.trim() : '';
@@ -428,26 +391,101 @@ router.post('/discovery/roblox-cookie', async (req, res, next) => {
       [value]
     );
 
-    logger.info(`[Discovery] Roblox cookie ${value ? 'updated' : 'cleared'}`, { by: req.apiKey?.name });
+    logger.info(`[RobloxCookie] ${value ? 'Updated' : 'Cleared'}`, { by: req.apiKey?.name });
     res.json({ success: true, hasRobloxCookie: !!value });
   } catch (err) { next(err); }
 });
 
-// POST /admin/discovery/run
-// Manually trigger a discovery run
-router.post('/discovery/run', async (req, res, next) => {
+// ─── SASS (Shield Automatic Search System) ───────────────────────────────────
+const sass = require('../services/sass');
+
+// GET /admin/sass/stats
+router.get('/sass/stats', async (req, res, next) => {
   try {
-    logger.info('[Discovery] Manual run triggered', { by: req.apiKey?.name });
+    const stats = await sass.getFindingStats();
+    res.json(stats);
+  } catch (err) { next(err); }
+});
+
+// GET /admin/sass/findings
+router.get('/sass/findings', async (req, res, next) => {
+  try {
+    const { status = 'pending', limit = 50 } = req.query;
+    const findings = await sass.getFindings(status, parseInt(limit));
+    res.json({ findings });
+  } catch (err) { next(err); }
+});
+
+// POST /admin/sass/scan
+// Trigger a SASS scan
+router.post('/sass/scan', async (req, res, next) => {
+  try {
+    const by = req.apiKey?.name || 'admin';
+    logger.info('[SASS] Manual scan triggered', { by });
 
     // Run async so we can respond immediately
-    runDiscovery().catch(err => {
-      logger.error('[Discovery] Manual run failed', { error: err.message });
+    sass.runFullScan().catch(err => {
+      logger.error('[SASS] Scan failed', { error: err.message });
     });
 
     res.json({
       success: true,
-      message: 'Discovery run started. Check /admin/scans?type=auto_discovery for results.',
+      message: 'SASS scan started. Check findings when complete.',
     });
+  } catch (err) { next(err); }
+});
+
+// POST /admin/sass/findings/:id/approve
+router.post('/sass/findings/:id/approve', async (req, res, next) => {
+  try {
+    const by = req.apiKey?.name || 'admin';
+    const finding = await sass.approveFinding(parseInt(req.params.id), by);
+    res.json({ success: true, finding });
+  } catch (err) {
+    if (err.message === 'Finding not found') {
+      return res.status(404).json({ error: err.message });
+    }
+    next(err);
+  }
+});
+
+// POST /admin/sass/findings/:id/reject
+router.post('/sass/findings/:id/reject', async (req, res, next) => {
+  try {
+    const by = req.apiKey?.name || 'admin';
+    await sass.rejectFinding(parseInt(req.params.id), by);
+    res.json({ success: true });
+  } catch (err) {
+    if (err.message.includes('not found')) {
+      return res.status(404).json({ error: err.message });
+    }
+    next(err);
+  }
+});
+
+// POST /admin/sass/findings/bulk-approve
+router.post('/sass/findings/bulk-approve', async (req, res, next) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids array is required' });
+    }
+    const by = req.apiKey?.name || 'admin';
+    const approved = await sass.bulkApprove(ids.map(Number), by);
+    res.json({ success: true, approved });
+  } catch (err) { next(err); }
+});
+
+// POST /admin/sass/findings/bulk-reject
+router.post('/sass/findings/bulk-reject', async (req, res, next) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids array is required' });
+    }
+    const by = req.apiKey?.name || 'admin';
+    const rejected = await sass.bulkReject(ids.map(Number), by);
+    res.json({ success: true, rejected });
   } catch (err) { next(err); }
 });
 

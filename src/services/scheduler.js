@@ -3,11 +3,9 @@
 const cron            = require('node-cron');
 const db              = require('../database');
 const { scanGroup }   = require('./robloxScanner');
-const { runDiscovery } = require('./autoDiscovery');
 const logger          = require('../utils/logger');
 
-let scheduledTask   = null;
-let discoveryTask   = null;
+let scheduledTask = null;
 
 async function rescanAllGroups() {
   const groups = await db.getAll(
@@ -61,48 +59,14 @@ function startScheduler() {
 }
 
 function stopScheduler() {
-  if (scheduledTask)  { scheduledTask.stop();  scheduledTask  = null; }
-  if (discoveryTask)  { discoveryTask.stop();  discoveryTask  = null; }
-}
-
-async function runDiscoveryIfEnabled() {
-  try {
-    const setting = await db.getOne(
-      "SELECT value FROM discovery_settings WHERE key = 'enabled'"
-    );
-    if (setting?.value !== 'true') {
-      logger.debug('[Scheduler] Auto-discovery is disabled');
-      return;
-    }
-
-    logger.info('[Scheduler] Starting auto-discovery run');
-    await runDiscovery();
-  } catch (err) {
-    logger.error('[Scheduler] Auto-discovery failed', { error: err.message });
+  if (scheduledTask) {
+    scheduledTask.stop();
+    scheduledTask = null;
   }
-}
-
-function startDiscoveryScheduler() {
-  const expr = process.env.DISCOVERY_CRON || '0 3 * * *'; // Default: 3 AM daily
-
-  if (!cron.validate(expr)) {
-    logger.error(`[Scheduler] Invalid DISCOVERY_CRON expression: "${expr}"`);
-    return;
-  }
-
-  discoveryTask = cron.schedule(expr, () => {
-    runDiscoveryIfEnabled().catch((err) =>
-      logger.error('[Scheduler] Unhandled discovery error', { error: err.message })
-    );
-  });
-
-  logger.info(`[Scheduler] Discovery scheduler started — cron: "${expr}"`);
 }
 
 module.exports = {
   startScheduler,
   stopScheduler,
   rescanAllGroups,
-  startDiscoveryScheduler,
-  runDiscoveryIfEnabled,
 };
