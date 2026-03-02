@@ -22,6 +22,8 @@ const API = {
   users:   'https://users.roblox.com/v1',
   friends: 'https://friends.roblox.com/v1',
   groups:  'https://groups.roblox.com/v1',
+  games:   'https://games.roblox.com/v2',
+  avatar:  'https://avatar.roblox.com/v1',
 };
 
 // ─── Signal Weights ───────────────────────────────────────────────────────────
@@ -48,6 +50,14 @@ const SIGNALS = {
   CLUSTER_MANY_PEERS:    35,  // 5+ mutual suspicious peers
   CLUSTER_SOME_PEERS:    22,  // 2–4 mutual suspicious peers
   CLUSTER_ONE_PEER:      12,  // 1 mutual suspicious peer
+
+  // Game / avatar / follower signals (Phases 6–8)
+  GAME_NSFW_KEYWORDS:    65,  // User CREATED a game with NSFW keyword
+  AVATAR_KEYWORD_ITEM:   35,  // Equipped item name contains NSFW keyword
+  AVATAR_KNOWN_ASSET:    50,  // Equipped item is a known suspicious asset ID
+  FOLLOWER_MANY_FLAGS:   45,  // Followed by 8+ flagged users
+  FOLLOWER_SOME_FLAGS:   28,  // Followed by 5–7 flagged users
+  USER_NEW_ACCOUNT:      20,  // Account <30 days old + other signals (bonus)
 };
 
 // ─── Keyword Lists ────────────────────────────────────────────────────────────
@@ -59,6 +69,7 @@ const KEYWORDS_HARD = [
   'scented', 'scentedcon',
   'r63', 'r 63',
   'erp', 'e.r.p',
+  'wl', 'whitelist', 'invite only', 'link in bio', 'telegram',
 ];
 
 const KEYWORDS_SOFT = [
@@ -76,6 +87,12 @@ const KEYWORDS_DISCORD = [
   'discord.gg', 'dsc.gg', 'discord gg', 'discord.com/invite',
   'join my discord', 'join discord',
 ];
+
+// Known suspicious morph/body-package asset IDs.
+// Starts nearly empty — populated manually as findings are approved.
+const SUSPICIOUS_ASSET_IDS = new Set([
+  // add asset IDs here as they are confirmed, e.g.: 123456789
+]);
 
 // ─── Density Thresholds by Group Size ────────────────────────────────────────
 // Larger groups need higher density because random overlap is more likely.
@@ -212,6 +229,27 @@ async function countFlaggedInBatch(userIds) {
     [userIds.map(String)]
   );
   return parseInt(r.n) || 0;
+}
+
+async function fetchUserGames(userId) {
+  try {
+    const r = await axios.get(`${API.games}/users/${userId}/games?sortOrder=Desc&limit=50`, { timeout: 10_000 });
+    return r.data.data || [];
+  } catch { return []; }
+}
+
+async function fetchUserAvatar(userId) {
+  try {
+    const r = await axios.get(`${API.avatar}/users/${userId}/avatar`, { timeout: 10_000 });
+    return r.data || null;
+  } catch { return null; }
+}
+
+async function fetchUserFollowers(userId) {
+  try {
+    const r = await axios.get(`${API.friends}/users/${userId}/followers?limit=100`, { timeout: 10_000 });
+    return r.data.data || [];
+  } catch { return []; }
 }
 
 // ─── Phase 1: Group Density Analysis ─────────────────────────────────────────
@@ -494,6 +532,15 @@ async function scanUserBios(sampleSize = 75) {
         reasons.push(`Soft keywords: ${bioKw.soft.slice(0, 2).join(', ')}`);
       }
 
+      // Bonus: new accounts with any suspicion are higher risk
+      if (profile && confidence > 0) {
+        const ageDays = (Date.now() - new Date(profile.created).getTime()) / 86_400_000;
+        if (ageDays < 30) {
+          confidence += SIGNALS.USER_NEW_ACCOUNT;
+          reasons.push(`New account (${Math.floor(ageDays)}d old)`);
+        }
+      }
+
       // Higher threshold than v1 (50 vs 30) to reduce false positives
       if (confidence < 50) continue;
 
@@ -698,6 +745,219 @@ async function detectFriendClusters(sampleSize = 150) {
   return savedCount;
 }
 
+// ─── Phase 6: Game Creator Scanner ───────────────────────────────────────────
+/**
+ * Find non-flagged users who created games containing NSFW/condo keywords.
+ * Creating a game is an active intent signal — stronger than joining a group.
+ *
+ * Algorithm:
+ *   1. Sample flagged users → fetch each user's friends (up to 50)
+ *   2. For each non-flagged, not-already-found friend: fetch their created games
+ *   3. Scan each game's name + description for hard/discord keywords
+ *   4. Accumulate GAME_NSFW_KEYWORDS per hit game (capped at 100)
+ *   5. Save any user with confidence > 0
+ */
+async function scanGameCreators(sampleSize = 75) {
+  logger.info(`[SASS] Phase 6: Game creator scan (sample=${sampleSize})`);
+
+  const flaggedUsers = await getFlaggedUserSample(sampleSize);
+  const checked      = new Set();
+  let savedCount     = 0;
+
+  for (const user of flaggedUsers) {
+    await sleep(400);
+    const friends = await fetchUserFriends(user.roblox_id);
+
+    for (const friend of friends.slice(0, 50)) {
+      if (checked.has(friend.id)) continue;
+      checked.add(friend.id);
+
+      if (await isUserFlagged(friend.id)) continue;
+      if (await findingExists('user', friend.id)) continue;
+
+      await sleep(350);
+      const games = await fetchUserGames(friend.id);
+      if (games.length === 0) continue;
+
+      let confidence = 0;
+      const hitGames = [];
+
+      for (const game of games) {
+        const nameKw = scanKeywords(game.name || '');
+        const descKw = scanKeywords(game.description || '');
+        const allKw  = [...nameKw.hard, ...nameKw.discord, ...descKw.hard, ...descKw.discord];
+        if (allKw.length === 0) continue;
+
+        confidence = Math.min(100, confidence + SIGNALS.GAME_NSFW_KEYWORDS);
+        hitGames.push({ id: game.id, name: game.name, keywords: allKw.slice(0, 5) });
+      }
+
+      if (confidence <= 0) continue;
+
+      const reason = `Created ${hitGames.length} game(s) with NSFW keywords: ${hitGames.map(g => `"${g.name}"`).join(', ')}`;
+      const saved  = await saveFinding('user', friend.id, friend.name, reason, confidence, {
+        phase:    'game_creator',
+        hitGames: hitGames.slice(0, 5),
+        foundVia: user.roblox_username || user.roblox_id,
+      });
+
+      if (saved) {
+        savedCount++;
+        logger.info(`[SASS] Game creator found: ${friend.name} (${hitGames.length} NSFW games, confidence=${Math.min(100, confidence)})`);
+      }
+    }
+  }
+
+  logger.info(`[SASS] Phase 6 complete: ${savedCount} game creators found`);
+  return savedCount;
+}
+
+// ─── Phase 7: Avatar Item Scanner ────────────────────────────────────────────
+/**
+ * Find non-flagged users who have suspicious items equipped on their avatar.
+ *
+ * Algorithm:
+ *   1. Sample flagged users → fetch each user's friends (up to 50)
+ *   2. For each non-flagged, not-already-found friend: fetch their avatar
+ *   3. Check each equipped asset: keyword in name → +AVATAR_KEYWORD_ITEM
+ *                                 known asset ID  → +AVATAR_KNOWN_ASSET
+ *   4. Save if confidence >= 35 (at least one keyword item match)
+ */
+async function scanAvatarItems(sampleSize = 75) {
+  logger.info(`[SASS] Phase 7: Avatar item scan (sample=${sampleSize})`);
+
+  const flaggedUsers = await getFlaggedUserSample(sampleSize);
+  const checked      = new Set();
+  let savedCount     = 0;
+
+  for (const user of flaggedUsers) {
+    await sleep(400);
+    const friends = await fetchUserFriends(user.roblox_id);
+
+    for (const friend of friends.slice(0, 50)) {
+      if (checked.has(friend.id)) continue;
+      checked.add(friend.id);
+
+      if (await isUserFlagged(friend.id)) continue;
+      if (await findingExists('user', friend.id)) continue;
+
+      await sleep(350);
+      const avatarData = await fetchUserAvatar(friend.id);
+      if (!avatarData) continue;
+
+      const assets = Array.isArray(avatarData.assets) ? avatarData.assets : [];
+      if (assets.length === 0) continue;
+
+      let confidence    = 0;
+      const reasons     = [];
+      const hitItems    = [];
+
+      for (const item of assets) {
+        const nameKw     = scanKeywords(item.name || '');
+        const allKw      = [...nameKw.hard, ...nameKw.discord, ...nameKw.soft];
+        const isKnownBad = SUSPICIOUS_ASSET_IDS.has(item.id);
+
+        if (allKw.length > 0) {
+          confidence += SIGNALS.AVATAR_KEYWORD_ITEM;
+          reasons.push(`Item keyword: "${item.name}" (${allKw.slice(0, 2).join(', ')})`);
+          hitItems.push({ id: item.id, name: item.name, keywords: allKw.slice(0, 3) });
+        }
+        if (isKnownBad) {
+          confidence += SIGNALS.AVATAR_KNOWN_ASSET;
+          reasons.push(`Known suspicious asset: ${item.id} ("${item.name}")`);
+          if (!hitItems.find(h => h.id === item.id)) {
+            hitItems.push({ id: item.id, name: item.name, known: true });
+          }
+        }
+      }
+
+      if (confidence < 35) continue;
+
+      const reason = reasons.join(' | ');
+      const saved  = await saveFinding('user', friend.id, friend.name, reason, confidence, {
+        phase:    'avatar_scan',
+        hitItems: hitItems.slice(0, 10),
+        foundVia: user.roblox_username || user.roblox_id,
+      });
+
+      if (saved) {
+        savedCount++;
+        logger.info(`[SASS] Avatar user found: ${friend.name} (confidence=${Math.min(100, confidence)})`);
+      }
+    }
+  }
+
+  logger.info(`[SASS] Phase 7 complete: ${savedCount} avatar-flagged users`);
+  return savedCount;
+}
+
+// ─── Phase 8: Follower Network Scanner ───────────────────────────────────────
+/**
+ * Find users who follow many flagged accounts.
+ * Following is lower-friction than friending — someone following 8+ flagged
+ * users is likely part of the same network.
+ *
+ * Algorithm:
+ *   1. Sample 100 flagged users → fetch who follows each of them
+ *   2. Build followsMap: follower userId → count of flagged accounts they follow
+ *   3. Users appearing 5+ times → save finding
+ *
+ * Confidence:
+ *   >=8 follows → FOLLOWER_MANY_FLAGS (45)
+ *    5–7 follows → FOLLOWER_SOME_FLAGS (28)
+ */
+async function scanFollowerNetwork(sampleSize = 100) {
+  logger.info(`[SASS] Phase 8: Follower network scan (sample=${sampleSize})`);
+
+  const flaggedUsers = await getFlaggedUserSample(sampleSize);
+  const followsMap   = new Map(); // followerId → { name, count }
+
+  for (const user of flaggedUsers) {
+    await sleep(400);
+    const followers = await fetchUserFollowers(user.roblox_id);
+
+    for (const follower of followers) {
+      if (await isUserFlagged(follower.id)) continue;
+
+      const existing = followsMap.get(follower.id);
+      if (existing) {
+        existing.count++;
+      } else {
+        followsMap.set(follower.id, { name: follower.name, count: 1 });
+      }
+    }
+  }
+
+  let savedCount = 0;
+
+  for (const [userId, data] of followsMap) {
+    if (data.count < 5) continue;
+
+    if (await findingExists('user', userId)) continue;
+
+    let confidence = 0;
+    if (data.count >= 8) {
+      confidence += SIGNALS.FOLLOWER_MANY_FLAGS;
+    } else {
+      confidence += SIGNALS.FOLLOWER_SOME_FLAGS;
+    }
+
+    const reason = `Follows ${data.count} flagged users`;
+    const saved  = await saveFinding('user', userId, data.name, reason, confidence, {
+      phase:             'follower_network',
+      flaggedFollowCount: data.count,
+    });
+
+    if (saved) {
+      savedCount++;
+      logger.info(`[SASS] Follower network user: ${data.name} (follows ${data.count} flagged accounts)`);
+    }
+  }
+
+  logger.info(`[SASS] Phase 8 complete: ${savedCount} follower-network users`);
+  return savedCount;
+}
+
 // ─── Full Scan ────────────────────────────────────────────────────────────────
 
 async function runFullScan(options = {}) {
@@ -707,6 +967,9 @@ async function runFullScan(options = {}) {
     bioScanSample       = 75,
     connectionSample    = 150,
     clusterSample       = 150,
+    gameCreatorSample   = 75,
+    avatarScanSample    = 75,
+    followerScanSample  = 100,
   } = options;
 
   logger.info('[SASS v2] Starting full scan');
@@ -717,6 +980,9 @@ async function runFullScan(options = {}) {
     usersByBio:         0,
     usersByConnection:  0,
     usersByCluster:     0,
+    usersByGame:        0,
+    usersByAvatar:      0,
+    usersByFollower:    0,
     startedAt:          new Date(),
     completedAt:        null,
   };
@@ -731,6 +997,12 @@ async function runFullScan(options = {}) {
     results.usersByConnection = await analyzeUserConnections(connectionSample);
     await sleep(2000);
     results.usersByCluster    = await detectFriendClusters(clusterSample);
+    await sleep(2000);
+    results.usersByGame       = await scanGameCreators(gameCreatorSample);
+    await sleep(2000);
+    results.usersByAvatar     = await scanAvatarItems(avatarScanSample);
+    await sleep(2000);
+    results.usersByFollower   = await scanFollowerNetwork(followerScanSample);
 
     results.completedAt = new Date();
     logger.info('[SASS v2] Full scan complete', results);
@@ -864,6 +1136,9 @@ module.exports = {
   scanUserBios,
   analyzeUserConnections,
   detectFriendClusters,
+  scanGameCreators,
+  scanAvatarItems,
+  scanFollowerNetwork,
   getFindings,
   getFindingStats,
   approveFinding,
