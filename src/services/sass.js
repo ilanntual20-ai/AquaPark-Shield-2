@@ -16,6 +16,7 @@
 const axios  = require('axios');
 const db     = require('../database');
 const logger = require('../utils/logger');
+const { scanGroup } = require('./robloxScanner');
 
 const API = {
   users:   'https://users.roblox.com/v1',
@@ -798,7 +799,22 @@ async function approveFinding(findingId, reviewedBy) {
     }
   });
 
-  logger.info(`[SASS] Finding ${findingId} approved by ${reviewedBy}`);
+  // Immediately scan the group in the background — don't wait for the scheduler
+  if (finding.type === 'group') {
+    const cookieSetting = await db.getOne(
+      "SELECT value FROM discovery_settings WHERE key = 'roblox_cookie'"
+    );
+    const cookie = cookieSetting?.value?.trim() || null;
+
+    scanGroup(finding.target_id, reviewedBy, finding.reason, cookie)
+      .then(r => logger.info(`[SASS] Auto-scan of approved group ${finding.target_id} complete — ${r.totalFlagged} flagged`))
+      .catch(err => logger.error(`[SASS] Auto-scan of approved group ${finding.target_id} failed: ${err.message}`));
+
+    logger.info(`[SASS] Finding ${findingId} approved — group scan started in background`);
+  } else {
+    logger.info(`[SASS] Finding ${findingId} approved by ${reviewedBy}`);
+  }
+
   return finding;
 }
 
