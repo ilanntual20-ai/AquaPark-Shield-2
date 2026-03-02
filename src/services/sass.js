@@ -1,137 +1,146 @@
 'use strict';
 
 /**
- * SASS - Shield Automatic Search System
- * Automatically discovers suspicious users and groups through network analysis.
+ * SASS v2 - Shield Automatic Search System
+ *
+ * Redesigned with density-based group analysis and multi-signal user scoring.
+ * Core principle: with 180k+ flagged users in the DB, we use our own database
+ * as the primary detection signal — not tiny random samples.
+ *
+ * Old bug: confidence was based on flaggedCount / sampleSize (wrong)
+ * New fix: density = flaggedInCheckedSample / checkedSampleSize (correct)
+ *          A car group with 100k members where 6 flagged users happen to be
+ *          members gets ~0% density → correctly ignored.
  */
 
-const axios = require('axios');
-const db = require('../database');
+const axios  = require('axios');
+const db     = require('../database');
 const logger = require('../utils/logger');
 
-const ROBLOX_API = 'https://users.roblox.com/v1';
-const FRIENDS_API = 'https://friends.roblox.com/v1';
-const GROUPS_API = 'https://groups.roblox.com/v1';
+const API = {
+  users:   'https://users.roblox.com/v1',
+  friends: 'https://friends.roblox.com/v1',
+  groups:  'https://groups.roblox.com/v1',
+};
 
-// Suspicious keywords for bio scanning (lowercase)
-const BIO_KEYWORDS = [
-  'condo', 'c0ndo', 'c0nd0', 'condos',
+// ─── Signal Weights ───────────────────────────────────────────────────────────
+// Each signal contributes to the confidence score (0–100).
+const SIGNALS = {
+  // Group signals
+  GROUP_DENSITY_HIGH:    45,  // >30% of checked members are flagged
+  GROUP_DENSITY_MED:     28,  // 15–30% density
+  GROUP_DENSITY_LOW:     15,  // 8–15% density (only valid for small groups)
+  GROUP_NAME_KEYWORD:    40,  // NSFW/condo keyword in the group name
+  GROUP_DESC_KEYWORD:    25,  // NSFW/condo keyword in the group description
+  GROUP_MANY_HITS:       15,  // Seen in sample 10+ times (bonus)
+  GROUP_FEW_HITS:         8,  // Seen in sample 5–9 times (bonus)
+
+  // User signals
+  USER_DISCORD_LINK:     60,  // discord.gg / invite link in bio
+  USER_NSFW_KEYWORDS:    50,  // Hard NSFW keywords in bio
+  USER_SOFT_KEYWORDS:    20,  // Softer keywords (edating, morphs, etc.)
+  USER_BAD_USERNAME:     30,  // Suspicious keyword in username
+  USER_MANY_FLAGS:       40,  // 10+ flagged friends
+  USER_SOME_FLAGS:       25,  // 5–9 flagged friends
+
+  // Cluster signals (Phase 5)
+  CLUSTER_MANY_PEERS:    35,  // 5+ mutual suspicious peers
+  CLUSTER_SOME_PEERS:    22,  // 2–4 mutual suspicious peers
+  CLUSTER_ONE_PEER:      12,  // 1 mutual suspicious peer
+};
+
+// ─── Keyword Lists ────────────────────────────────────────────────────────────
+const KEYWORDS_HARD = [
+  'condo', 'c0ndo', 'c0nd0', 'condos', 'c0nd0s',
+  'nsfw', 'n5fw', 'nsfv', 'n$fw',
   'r34', 'rule34', 'rule 34',
-  'nsfw', 'n5fw', 'nsfv',
-  '18+', '18 +', 'adults only',
-  'scented', 'scentedcon', 'scented con',
+  '18+', 'adults only', 'adult only', 'adult content',
+  'scented', 'scentedcon',
   'r63', 'r 63',
+  'erp', 'e.r.p',
+];
+
+const KEYWORDS_SOFT = [
   'morph', 'morphs',
   'e-girl', 'egirl', 'e-boy', 'eboy',
-  'edating', 'e-dating', 'e dating',
-  'slender', 'slenders',
-  'cnp', 'copy and paste',
-  'discord.gg', 'dsc.gg', 'discord gg',
+  'edating', 'e-dating', 'e date',
   'private games', 'private game',
   'dm for', 'dm me for',
   'selling', 'sell acc',
+  'slender', 'slenders',
+  'cnp', 'copy and paste',
 ];
 
-// ─── Helper Functions ────────────────────────────────────────────────────────
+const KEYWORDS_DISCORD = [
+  'discord.gg', 'dsc.gg', 'discord gg', 'discord.com/invite',
+  'join my discord', 'join discord',
+];
 
-async function sleep(ms) {
+// ─── Density Thresholds by Group Size ────────────────────────────────────────
+// Larger groups need higher density because random overlap is more likely.
+// A car group with 500k members and 20 flagged members is innocent (0.004%).
+// A condo group with 500 members and 80 flagged members is very suspicious (16%).
+const DENSITY_RULES = [
+  // { maxMembers, minDensity (fraction), minAbsoluteHits }
+  { maxMembers:    200, minDensity: 0.25, minAbsoluteHits: 3  },  // tiny  groups: 25%
+  { maxMembers:   2000, minDensity: 0.18, minAbsoluteHits: 6  },  // small groups: 18%
+  { maxMembers:  20000, minDensity: 0.12, minAbsoluteHits: 10 },  // mid   groups: 12%
+  { maxMembers: 200000, minDensity: 0.08, minAbsoluteHits: 15 },  // large groups: 8%
+  { maxMembers: Infinity, minDensity: 0.05, minAbsoluteHits: 20 },// huge  groups: 5%
+];
+
+function getDensityRule(memberCount) {
+  return DENSITY_RULES.find(r => memberCount <= r.maxMembers) || DENSITY_RULES[DENSITY_RULES.length - 1];
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function sleep(ms) {
   return new Promise(r => setTimeout(r, ms));
 }
 
-async function getFlaggedUserSample(limit = 50) {
-  const users = await db.getAll(
-    `SELECT roblox_id, roblox_username FROM flagged_players
+function scanKeywords(text) {
+  if (!text || typeof text !== 'string') return { hard: [], soft: [], discord: [] };
+  const lower = text.toLowerCase();
+  return {
+    hard:    KEYWORDS_HARD.filter(k => lower.includes(k)),
+    soft:    KEYWORDS_SOFT.filter(k => lower.includes(k)),
+    discord: KEYWORDS_DISCORD.filter(k => lower.includes(k)),
+  };
+}
+
+async function getFlaggedUserSample(limit) {
+  return db.getAll(
+    `SELECT roblox_id, roblox_username
+     FROM flagged_players
      ORDER BY RANDOM()
      LIMIT $1`,
     [limit]
   );
-  return users;
-}
-
-async function getUserFriends(userId) {
-  try {
-    const res = await axios.get(`${FRIENDS_API}/users/${userId}/friends`, {
-      timeout: 10000,
-    });
-    return res.data.data || [];
-  } catch (err) {
-    logger.debug(`[SASS] Failed to get friends for ${userId}: ${err.message}`);
-    return [];
-  }
-}
-
-async function getUserGroups(userId) {
-  try {
-    const res = await axios.get(`${GROUPS_API}/users/${userId}/groups/roles`, {
-      timeout: 10000,
-    });
-    return res.data.data || [];
-  } catch (err) {
-    logger.debug(`[SASS] Failed to get groups for ${userId}: ${err.message}`);
-    return [];
-  }
-}
-
-async function getGroupMembers(groupId, limit = 100) {
-  try {
-    const res = await axios.get(`${GROUPS_API}/groups/${groupId}/users?limit=${limit}`, {
-      timeout: 10000,
-    });
-    return res.data.data || [];
-  } catch (err) {
-    logger.debug(`[SASS] Failed to get members for group ${groupId}: ${err.message}`);
-    return [];
-  }
-}
-
-async function getUserProfile(userId) {
-  try {
-    const res = await axios.get(`${ROBLOX_API}/users/${userId}`, {
-      timeout: 10000,
-    });
-    return res.data || null;
-  } catch (err) {
-    logger.debug(`[SASS] Failed to get profile for ${userId}: ${err.message}`);
-    return null;
-  }
-}
-
-function checkBioKeywords(bio) {
-  if (!bio || typeof bio !== 'string') return [];
-  const lowerBio = bio.toLowerCase();
-  const foundKeywords = [];
-
-  for (const keyword of BIO_KEYWORDS) {
-    if (lowerBio.includes(keyword)) {
-      foundKeywords.push(keyword);
-    }
-  }
-
-  return foundKeywords;
 }
 
 async function isUserFlagged(userId) {
-  const result = await db.getOne(
+  const r = await db.getOne(
     'SELECT 1 FROM flagged_players WHERE roblox_id = $1',
     [String(userId)]
   );
-  return !!result;
+  return !!r;
 }
 
 async function isGroupWatched(groupId) {
-  const result = await db.getOne(
+  const r = await db.getOne(
     'SELECT 1 FROM watched_groups WHERE group_id = $1',
     [String(groupId)]
   );
-  return !!result;
+  return !!r;
 }
 
 async function findingExists(type, targetId) {
-  const result = await db.getOne(
+  const r = await db.getOne(
     'SELECT 1 FROM sass_findings WHERE type = $1 AND target_id = $2',
     [type, String(targetId)]
   );
-  return !!result;
+  return !!r;
 }
 
 async function saveFinding(type, targetId, targetName, reason, confidence, sourceInfo) {
@@ -140,303 +149,608 @@ async function saveFinding(type, targetId, targetName, reason, confidence, sourc
       `INSERT INTO sass_findings (type, target_id, target_name, reason, confidence, source_info)
        VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (type, target_id) DO UPDATE SET
-         reason = EXCLUDED.reason,
-         confidence = EXCLUDED.confidence,
+         reason      = EXCLUDED.reason,
+         confidence  = EXCLUDED.confidence,
          source_info = EXCLUDED.source_info,
-         found_at = NOW(),
-         status = 'pending'`,
-      [type, String(targetId), targetName, reason, confidence, JSON.stringify(sourceInfo)]
+         found_at    = NOW(),
+         status      = 'pending'`,
+      [type, String(targetId), targetName, reason, Math.min(100, Math.round(confidence)), JSON.stringify(sourceInfo)]
     );
     return true;
   } catch (err) {
-    logger.error(`[SASS] Failed to save finding: ${err.message}`);
+    logger.error(`[SASS] saveFinding error: ${err.message}`);
     return false;
   }
 }
 
-// ─── Main Search Functions ───────────────────────────────────────────────────
+// ─── API Wrappers ─────────────────────────────────────────────────────────────
+
+async function fetchGroupInfo(groupId) {
+  try {
+    const r = await axios.get(`${API.groups}/groups/${groupId}`, { timeout: 10_000 });
+    return r.data;
+  } catch { return null; }
+}
+
+async function fetchUserGroups(userId) {
+  try {
+    const r = await axios.get(`${API.groups}/users/${userId}/groups/roles`, { timeout: 10_000 });
+    return r.data.data || [];
+  } catch { return []; }
+}
+
+async function fetchUserFriends(userId) {
+  try {
+    const r = await axios.get(`${API.friends}/users/${userId}/friends`, { timeout: 10_000 });
+    return r.data.data || [];
+  } catch { return []; }
+}
+
+async function fetchUserProfile(userId) {
+  try {
+    const r = await axios.get(`${API.users}/users/${userId}`, { timeout: 10_000 });
+    return r.data;
+  } catch { return null; }
+}
+
+async function fetchGroupMemberSample(groupId, limit = 100) {
+  try {
+    const r = await axios.get(`${API.groups}/groups/${groupId}/users?limit=${limit}`, { timeout: 10_000 });
+    return r.data.data || [];
+  } catch { return []; }
+}
 
 /**
- * Analyze friends of flagged users to find suspicious accounts
+ * Count how many of these userIds are in our flagged_players table.
+ * Uses a single bulk DB query — fast and accurate.
  */
-async function analyzeUserNetworks(sampleSize = 30) {
-  logger.info(`[SASS] Starting user network analysis (sample: ${sampleSize})`);
+async function countFlaggedInBatch(userIds) {
+  if (userIds.length === 0) return 0;
+  const r = await db.getOne(
+    'SELECT COUNT(*) AS n FROM flagged_players WHERE roblox_id = ANY($1::text[])',
+    [userIds.map(String)]
+  );
+  return parseInt(r.n) || 0;
+}
+
+// ─── Phase 1: Group Density Analysis ─────────────────────────────────────────
+/**
+ * Find suspicious groups using CORRECT density math.
+ *
+ * How it works:
+ * 1. Sample a large number of flagged users (200+)
+ * 2. Collect every unique group they belong to → frequency map
+ * 3. For groups with enough hits: fetch 100 members from Roblox API
+ * 4. Count how many of those 100 are in our DB (bulk query)
+ * 5. density = dbFlaggedCount / checkedSampleCount  ← correct formula
+ * 6. Apply size-aware thresholds (larger groups need higher density)
+ *
+ * Why this fixes the car group problem:
+ * - Car group: 100k members, we sample 100 → 0–1 are flagged → density ~0% → skip
+ * - Condo group: 800 members, we sample 100 → 40 are flagged → density 40% → flag
+ */
+async function analyzeGroupDensity(sampleSize = 250) {
+  logger.info(`[SASS] Phase 1: Group density analysis (sample=${sampleSize})`);
 
   const flaggedUsers = await getFlaggedUserSample(sampleSize);
-  const suspiciousUsers = new Map(); // userId -> { name, flaggedFriends: [], confidence }
+  if (flaggedUsers.length === 0) {
+    logger.warn('[SASS] Phase 1: No flagged users found, skipping');
+    return 0;
+  }
+
+  // Build frequency map: how many of our sampled flagged users are in each group
+  const groupFreq = new Map(); // groupId → { name, memberCount, hitCount, foundVia[] }
 
   for (const user of flaggedUsers) {
-    await sleep(500); // Rate limiting
+    await sleep(350);
+    const groups = await fetchUserGroups(user.roblox_id);
 
-    const friends = await getUserFriends(user.roblox_id);
+    for (const gd of groups) {
+      const g = gd.group;
+      if (!g?.id) continue;
 
-    for (const friend of friends) {
-      // Skip if already flagged
-      if (await isUserFlagged(friend.id)) continue;
-
-      const existing = suspiciousUsers.get(friend.id);
+      const gid = String(g.id);
+      const existing = groupFreq.get(gid);
       if (existing) {
-        existing.flaggedFriends.push(user.roblox_username || user.roblox_id);
-        existing.confidence = Math.min(100, existing.confidence + 15);
+        existing.hitCount++;
+        if (existing.foundVia.length < 20) {
+          existing.foundVia.push(user.roblox_username || user.roblox_id);
+        }
       } else {
-        suspiciousUsers.set(friend.id, {
-          name: friend.name,
-          flaggedFriends: [user.roblox_username || user.roblox_id],
-          confidence: 20,
+        groupFreq.set(gid, {
+          name:        g.name || gid,
+          memberCount: g.memberCount || 0,
+          hitCount:    1,
+          foundVia:    [user.roblox_username || user.roblox_id],
         });
       }
     }
   }
 
-  // Save findings for users with multiple flagged friends
+  logger.info(`[SASS] Phase 1: ${groupFreq.size} unique groups found across sample`);
+
   let savedCount = 0;
-  for (const [userId, data] of suspiciousUsers) {
-    if (data.flaggedFriends.length >= 3) {
-      const reason = `Connected to ${data.flaggedFriends.length} flagged users`;
-      const saved = await saveFinding(
-        'user',
-        userId,
-        data.name,
-        reason,
-        data.confidence,
-        { flaggedConnections: data.flaggedFriends.slice(0, 10) }
-      );
-      if (saved) savedCount++;
+
+  for (const [groupId, data] of groupFreq) {
+    // Pre-filter: must appear at least 3 times in our sample
+    if (data.hitCount < 3) continue;
+
+    // Skip already known groups
+    if (await isGroupWatched(groupId)) continue;
+    if (await findingExists('group', groupId)) continue;
+
+    // Fetch a real member sample from Roblox to calculate density
+    await sleep(450);
+    const memberSample = await fetchGroupMemberSample(groupId, 100);
+    if (memberSample.length < 5) continue; // Too few members to analyze
+
+    const memberIds = memberSample.map(m => String(m.user.userId));
+
+    // Single DB query: how many of these members are already flagged?
+    const dbFlaggedCount = await countFlaggedInBatch(memberIds);
+
+    // THE CORRECT FORMULA: flagged / checked (not flagged / sampleSize)
+    const density = dbFlaggedCount / memberIds.length;
+
+    // Apply size-aware thresholds
+    const rule = getDensityRule(data.memberCount);
+    if (density < rule.minDensity || dbFlaggedCount < rule.minAbsoluteHits) continue;
+
+    // Fetch group info to check name + description keywords
+    await sleep(350);
+    const groupInfo  = await fetchGroupInfo(groupId);
+    const nameKw     = scanKeywords(groupInfo?.name || data.name);
+    const descKw     = scanKeywords(groupInfo?.description || '');
+
+    // Build confidence from signals
+    let confidence = 0;
+    const reasons  = [];
+
+    const densityPct = Math.round(density * 100);
+    if (density >= 0.30) {
+      confidence += SIGNALS.GROUP_DENSITY_HIGH;
+      reasons.push(`${densityPct}% density (high)`);
+    } else if (density >= 0.15) {
+      confidence += SIGNALS.GROUP_DENSITY_MED;
+      reasons.push(`${densityPct}% density`);
+    } else {
+      confidence += SIGNALS.GROUP_DENSITY_LOW;
+      reasons.push(`${densityPct}% density (low, small group)`);
+    }
+
+    if (data.hitCount >= 10) {
+      confidence += SIGNALS.GROUP_MANY_HITS;
+      reasons.push(`${data.hitCount} hits in scan sample`);
+    } else if (data.hitCount >= 5) {
+      confidence += SIGNALS.GROUP_FEW_HITS;
+    }
+
+    const allNameKw = [...nameKw.hard, ...nameKw.discord];
+    const allDescKw = [...descKw.hard, ...descKw.discord];
+
+    if (allNameKw.length > 0) {
+      confidence += SIGNALS.GROUP_NAME_KEYWORD;
+      reasons.push(`Name keywords: ${allNameKw.slice(0, 3).join(', ')}`);
+    }
+    if (allDescKw.length > 0) {
+      confidence += SIGNALS.GROUP_DESC_KEYWORD;
+      reasons.push(`Desc keywords: ${allDescKw.slice(0, 3).join(', ')}`);
+    }
+
+    if (confidence < 20) continue;
+
+    const reason = reasons.join(' | ');
+    const saved = await saveFinding('group', groupId, data.name, reason, confidence, {
+      density:          densityPct,
+      dbFlaggedInCheck: dbFlaggedCount,
+      checkedSample:    memberIds.length,
+      totalMembers:     data.memberCount,
+      sampleHits:       data.hitCount,
+      foundVia:         data.foundVia.slice(0, 10),
+      keywords:         [...allNameKw, ...allDescKw].slice(0, 5),
+    });
+
+    if (saved) {
+      savedCount++;
+      logger.info(`[SASS] Group found: "${data.name}" (${densityPct}% density, confidence=${Math.min(100, confidence)})`);
     }
   }
 
-  logger.info(`[SASS] User network analysis complete. Found ${savedCount} suspicious users.`);
+  logger.info(`[SASS] Phase 1 complete: ${savedCount} suspicious groups`);
   return savedCount;
 }
 
+// ─── Phase 2: Group Keyword Scanner ──────────────────────────────────────────
 /**
- * Analyze groups that flagged users belong to
+ * Directly scan group names and descriptions for NSFW/condo keywords.
+ * Groups with explicit keywords in their name or description are flagged
+ * regardless of member density — the name alone is enough signal.
+ *
+ * Does NOT duplicate Phase 1 work: skips groups already processed.
  */
-async function analyzeGroupMemberships(sampleSize = 30) {
-  logger.info(`[SASS] Starting group membership analysis (sample: ${sampleSize})`);
+async function scanGroupKeywords(sampleSize = 150) {
+  logger.info(`[SASS] Phase 2: Group keyword scan (sample=${sampleSize})`);
 
-  const flaggedUsers = await getFlaggedUserSample(sampleSize);
-  const groupStats = new Map(); // groupId -> { name, flaggedMembers: [], totalChecked }
+  const flaggedUsers  = await getFlaggedUserSample(sampleSize);
+  const checkedGroups = new Set();
+  let savedCount      = 0;
 
   for (const user of flaggedUsers) {
-    await sleep(500); // Rate limiting
+    await sleep(350);
+    const groups = await fetchUserGroups(user.roblox_id);
 
-    const groups = await getUserGroups(user.roblox_id);
+    for (const gd of groups) {
+      const g = gd.group;
+      if (!g?.id) continue;
 
-    for (const groupData of groups) {
-      const group = groupData.group;
-      if (!group) continue;
+      const gid = String(g.id);
+      if (checkedGroups.has(gid)) continue;
+      checkedGroups.add(gid);
 
-      // Skip already watched groups
-      if (await isGroupWatched(group.id)) continue;
+      if (await isGroupWatched(gid)) continue;
+      if (await findingExists('group', gid)) continue;
 
-      const existing = groupStats.get(group.id);
-      if (existing) {
-        existing.flaggedMembers.push(user.roblox_username || user.roblox_id);
-      } else {
-        groupStats.set(group.id, {
-          name: group.name,
-          flaggedMembers: [user.roblox_username || user.roblox_id],
-          memberCount: group.memberCount || 0,
-        });
+      // Check group name first (free — no API call)
+      const nameKw = scanKeywords(g.name || '');
+      const hasNameHit = nameKw.hard.length > 0 || nameKw.discord.length > 0;
+
+      // Only fetch full info if name didn't already hit (saves API calls)
+      let descKw = { hard: [], soft: [], discord: [] };
+      if (!hasNameHit) {
+        await sleep(300);
+        const info = await fetchGroupInfo(gid);
+        if (info) descKw = scanKeywords(info.description || '');
       }
-    }
-  }
 
-  // Save findings for groups with multiple flagged members
-  let savedCount = 0;
-  for (const [groupId, data] of groupStats) {
-    if (data.flaggedMembers.length >= 3) {
-      const percentage = data.memberCount > 0
-        ? Math.round((data.flaggedMembers.length / Math.min(data.memberCount, sampleSize)) * 100)
-        : 0;
+      const allHardKw = [...nameKw.hard, ...nameKw.discord, ...descKw.hard, ...descKw.discord];
+      if (allHardKw.length === 0) continue;
 
-      const confidence = Math.min(100, 20 + (data.flaggedMembers.length * 10) + (percentage > 20 ? 20 : 0));
+      let confidence = 0;
+      const reasons  = [];
 
-      const reason = `${data.flaggedMembers.length} flagged users found in this group`;
+      if (nameKw.hard.length > 0 || nameKw.discord.length > 0) {
+        confidence += SIGNALS.GROUP_NAME_KEYWORD;
+        reasons.push(`Name: "${[...nameKw.hard, ...nameKw.discord].join(', ')}"`);
+      }
+      if (descKw.hard.length > 0 || descKw.discord.length > 0) {
+        confidence += SIGNALS.GROUP_DESC_KEYWORD;
+        reasons.push(`Description: "${[...descKw.hard, ...descKw.discord].join(', ')}"`);
+      }
 
-      const saved = await saveFinding(
-        'group',
-        groupId,
-        data.name,
-        reason,
-        confidence,
-        {
-          flaggedMembers: data.flaggedMembers.slice(0, 10),
-          totalMembers: data.memberCount,
-        }
-      );
-      if (saved) savedCount++;
-    }
-  }
-
-  logger.info(`[SASS] Group analysis complete. Found ${savedCount} suspicious groups.`);
-  return savedCount;
-}
-
-/**
- * Scan bios of friends of flagged users for suspicious keywords
- */
-async function scanBiosForKeywords(sampleSize = 20) {
-  logger.info(`[SASS] Starting bio keyword scan (sample: ${sampleSize})`);
-
-  const flaggedUsers = await getFlaggedUserSample(sampleSize);
-  const checkedUsers = new Set();
-  let savedCount = 0;
-
-  for (const user of flaggedUsers) {
-    await sleep(500);
-
-    const friends = await getUserFriends(user.roblox_id);
-
-    for (const friend of friends.slice(0, 30)) { // Limit friends per user
-      // Skip if already checked or flagged
-      if (checkedUsers.has(friend.id)) continue;
-      if (await isUserFlagged(friend.id)) continue;
-      if (await findingExists('user', friend.id)) continue;
-
-      checkedUsers.add(friend.id);
-
-      await sleep(300);
-      const profile = await getUserProfile(friend.id);
-      if (!profile || !profile.description) continue;
-
-      const foundKeywords = checkBioKeywords(profile.description);
-      if (foundKeywords.length === 0) continue;
-
-      // Calculate confidence based on number of keywords found
-      const confidence = Math.min(100, 50 + (foundKeywords.length * 15));
-
-      const reason = `Suspicious bio keywords: ${foundKeywords.slice(0, 5).join(', ')}`;
-
-      const saved = await saveFinding(
-        'user',
-        friend.id,
-        friend.name,
-        reason,
-        confidence,
-        {
-          keywords: foundKeywords,
-          bioPreview: profile.description.substring(0, 200),
-          connectedTo: user.roblox_username || user.roblox_id,
-        }
-      );
+      const reason = `Suspicious keywords in group — ${reasons.join('; ')}`;
+      const saved  = await saveFinding('group', gid, g.name || gid, reason, confidence, {
+        keywords: allHardKw.slice(0, 10),
+        foundVia: user.roblox_username || user.roblox_id,
+        totalMembers: g.memberCount || 0,
+      });
 
       if (saved) {
         savedCount++;
-        logger.debug(`[SASS] Found suspicious bio: ${friend.name} (${foundKeywords.join(', ')})`);
+        logger.info(`[SASS] Keyword group found: "${g.name}" (${allHardKw.join(', ')})`);
       }
     }
   }
 
-  logger.info(`[SASS] Bio scan complete. Found ${savedCount} users with suspicious bios.`);
+  logger.info(`[SASS] Phase 2 complete: ${savedCount} keyword-flagged groups`);
   return savedCount;
 }
 
+// ─── Phase 3: User Bio & Username Scanner ────────────────────────────────────
 /**
- * Deep analyze a specific group to find more flagged users
+ * Scan friends of flagged users for suspicious bios and usernames.
+ *
+ * Priority signals (highest confidence first):
+ *   1. Discord invite link in bio → very likely NSFW distribution
+ *   2. Hard NSFW/condo keywords in bio
+ *   3. Suspicious username
+ *   4. Soft keywords (edating, morphs, etc.)
+ *
+ * Minimum confidence threshold of 50 to reduce false positives.
  */
-async function deepAnalyzeGroup(groupId) {
-  logger.info(`[SASS] Deep analyzing group ${groupId}`);
+async function scanUserBios(sampleSize = 75) {
+  logger.info(`[SASS] Phase 3: Bio/username scan (sample=${sampleSize})`);
 
-  const members = await getGroupMembers(groupId, 100);
-  let flaggedCount = 0;
-  const flaggedMembers = [];
-  const suspiciousMembers = [];
+  const flaggedUsers = await getFlaggedUserSample(sampleSize);
+  const checked      = new Set();
+  let savedCount     = 0;
 
-  for (const member of members) {
-    if (await isUserFlagged(member.user.userId)) {
-      flaggedCount++;
-      flaggedMembers.push(member.user.username);
-    } else {
-      // Check if this user has flagged friends
+  for (const user of flaggedUsers) {
+    await sleep(400);
+    const friends = await fetchUserFriends(user.roblox_id);
+
+    for (const friend of friends.slice(0, 50)) {
+      if (checked.has(friend.id)) continue;
+      checked.add(friend.id);
+
+      if (await isUserFlagged(friend.id)) continue;
+      if (await findingExists('user', friend.id)) continue;
+
+      // Check username first — no API call needed
+      const usernameKw = scanKeywords(friend.name);
+
       await sleep(300);
-      const friends = await getUserFriends(member.user.userId);
-      let flaggedFriendCount = 0;
+      const profile = await fetchUserProfile(friend.id);
+      const bioKw   = profile ? scanKeywords(profile.description) : { hard: [], soft: [], discord: [] };
 
-      for (const friend of friends.slice(0, 50)) {
-        if (await isUserFlagged(friend.id)) {
-          flaggedFriendCount++;
-        }
+      // Accumulate signals
+      let confidence = 0;
+      const reasons  = [];
+
+      if (bioKw.discord.length > 0) {
+        confidence += SIGNALS.USER_DISCORD_LINK;
+        reasons.push('Discord invite in bio');
+      }
+      if (bioKw.hard.length > 0) {
+        confidence += SIGNALS.USER_NSFW_KEYWORDS;
+        reasons.push(`Bio keywords: ${bioKw.hard.slice(0, 3).join(', ')}`);
+      }
+      if (usernameKw.hard.length > 0) {
+        confidence += SIGNALS.USER_BAD_USERNAME;
+        reasons.push(`Username: ${usernameKw.hard.slice(0, 2).join(', ')}`);
+      }
+      if (bioKw.soft.length > 0) {
+        confidence += SIGNALS.USER_SOFT_KEYWORDS;
+        reasons.push(`Soft keywords: ${bioKw.soft.slice(0, 2).join(', ')}`);
       }
 
-      if (flaggedFriendCount >= 2) {
-        suspiciousMembers.push({
-          id: member.user.userId,
-          name: member.user.username,
-          flaggedFriendCount,
+      // Higher threshold than v1 (50 vs 30) to reduce false positives
+      if (confidence < 50) continue;
+
+      const reason = reasons.join(' | ');
+      const saved  = await saveFinding('user', friend.id, friend.name, reason, confidence, {
+        signals:    reasons,
+        bioPreview: profile?.description?.substring(0, 200) || '',
+        keywords:   [...bioKw.hard, ...bioKw.discord, ...bioKw.soft, ...usernameKw.hard].slice(0, 10),
+        foundVia:   user.roblox_username || user.roblox_id,
+      });
+
+      if (saved) {
+        savedCount++;
+        logger.info(`[SASS] Bio user found: ${friend.name} (confidence=${Math.min(100, confidence)})`);
+      }
+    }
+  }
+
+  logger.info(`[SASS] Phase 3 complete: ${savedCount} suspicious users`);
+  return savedCount;
+}
+
+// ─── Phase 4: Flagged Friend Network ─────────────────────────────────────────
+/**
+ * Find non-flagged users who are connected to many flagged users.
+ *
+ * Raised threshold from 3 to 8 flagged friends to reduce false positives.
+ * Someone with 3 flagged friends is likely just a Roblox player who
+ * happens to know some flagged people. Someone with 10+ is notable.
+ */
+async function analyzeUserConnections(sampleSize = 150) {
+  logger.info(`[SASS] Phase 4: Friend network analysis (sample=${sampleSize})`);
+
+  const flaggedUsers    = await getFlaggedUserSample(sampleSize);
+  const connectionCount = new Map(); // userId → { name, count }
+
+  for (const user of flaggedUsers) {
+    await sleep(400);
+    const friends = await fetchUserFriends(user.roblox_id);
+
+    for (const friend of friends) {
+      if (await isUserFlagged(friend.id)) continue;
+      const existing = connectionCount.get(friend.id);
+      if (existing) {
+        existing.count++;
+      } else {
+        connectionCount.set(friend.id, { name: friend.name, count: 1 });
+      }
+    }
+  }
+
+  let savedCount = 0;
+
+  for (const [userId, data] of connectionCount) {
+    // Raised minimum: 8 flagged friends required (was 3 in v1)
+    if (data.count < 8) continue;
+
+    if (await findingExists('user', userId)) continue;
+
+    let confidence = 0;
+    if (data.count >= 15) confidence += SIGNALS.USER_MANY_FLAGS + 20;
+    else if (data.count >= 10) confidence += SIGNALS.USER_MANY_FLAGS;
+    else confidence += SIGNALS.USER_SOME_FLAGS;
+
+    confidence = Math.min(100, confidence);
+    const reason = `Connected to ${data.count} flagged users`;
+
+    const saved = await saveFinding('user', userId, data.name, reason, confidence, {
+      flaggedConnectionCount: data.count,
+    });
+    if (saved) savedCount++;
+  }
+
+  logger.info(`[SASS] Phase 4 complete: ${savedCount} highly-connected suspicious users`);
+  return savedCount;
+}
+
+// ─── Phase 5: Mutual Friend Cluster Detection ─────────────────────────────────
+/**
+ * Detect clusters of suspicious users who are connected to each other
+ * AND to multiple flagged users.
+ *
+ * The idea: if User A and User B are both friends with 5 flagged users
+ * AND they are also friends with each other → they belong to the same
+ * suspicious network, not just random Roblox players who happen to know
+ * a flagged person.
+ *
+ * Algorithm:
+ *   1. Sample flagged users → collect all their friends → candidateMap
+ *   2. Filter candidates with >= 3 flagged friend connections
+ *   3. For each qualified candidate: fetch their own friend list
+ *   4. Count how many of their friends are ALSO candidates (= peer overlap)
+ *   5. Score = flaggedFriendCount weight + peerOverlapCount weight
+ *   6. Save if score >= 30 (either many flagged friends OR cluster peers)
+ */
+async function detectFriendClusters(sampleSize = 150) {
+  logger.info(`[SASS] Phase 5: Mutual friend cluster detection (sample=${sampleSize})`);
+
+  const flaggedUsers = await getFlaggedUserSample(sampleSize);
+  if (flaggedUsers.length === 0) return 0;
+
+  // Step 1: Build candidate map — who appears as a friend of flagged users?
+  const candidateMap = new Map(); // userId → { name, flaggedFriendIds: Set }
+
+  for (const user of flaggedUsers) {
+    await sleep(400);
+    const friends = await fetchUserFriends(user.roblox_id);
+
+    for (const friend of friends) {
+      if (await isUserFlagged(friend.id)) continue;
+
+      const existing = candidateMap.get(friend.id);
+      if (existing) {
+        existing.flaggedFriendIds.add(user.roblox_id);
+      } else {
+        candidateMap.set(friend.id, {
+          name:            friend.name,
+          flaggedFriendIds: new Set([user.roblox_id]),
         });
       }
     }
   }
 
-  // Save findings for suspicious members
-  let savedCount = 0;
-  for (const user of suspiciousMembers) {
-    const reason = `Member of suspicious group, connected to ${user.flaggedFriendCount} flagged users`;
-    const saved = await saveFinding(
-      'user',
-      user.id,
-      user.name,
-      reason,
-      Math.min(100, 40 + (user.flaggedFriendCount * 10)),
-      { groupId, flaggedConnections: user.flaggedFriendCount }
-    );
-    if (saved) savedCount++;
+  // Step 2: Keep only candidates with >= 3 flagged connections,
+  //         sorted by count descending, cap at 80 to limit API calls
+  const qualified = [...candidateMap.entries()]
+    .filter(([, d]) => d.flaggedFriendIds.size >= 3)
+    .sort((a, b) => b[1].flaggedFriendIds.size - a[1].flaggedFriendIds.size)
+    .slice(0, 80);
+
+  if (qualified.length === 0) {
+    logger.info('[SASS] Phase 5: No qualified candidates found');
+    return 0;
   }
 
-  return {
-    totalMembers: members.length,
-    flaggedCount,
-    flaggedMembers,
-    newFindings: savedCount,
-  };
+  // Build a Set of all qualified candidate IDs for fast lookup
+  const qualifiedIds = new Set(qualified.map(([id]) => id));
+
+  logger.info(`[SASS] Phase 5: ${qualified.length} candidates — checking peer overlaps`);
+
+  let savedCount = 0;
+
+  // Step 3 & 4: For each candidate, fetch their friend list and count peers
+  for (const [userId, data] of qualified) {
+    if (await findingExists('user', userId)) continue;
+
+    await sleep(400);
+    const friends = await fetchUserFriends(userId);
+
+    // Peers = friends who are also in our qualified candidate set
+    const suspectPeers = friends.filter(f => qualifiedIds.has(f.id));
+    const flaggedCount = data.flaggedFriendIds.size;
+    const peerCount    = suspectPeers.length;
+
+    // Need either: many flagged friends (strong solo signal)
+    //           OR: fewer flagged friends but real peer overlap (cluster signal)
+    if (flaggedCount < 8 && peerCount < 2) continue;
+
+    // Build confidence from both signals
+    let confidence = 0;
+    const reasons  = [];
+
+    if (flaggedCount >= 10) {
+      confidence += SIGNALS.USER_MANY_FLAGS;
+      reasons.push(`${flaggedCount} flagged connections`);
+    } else if (flaggedCount >= 5) {
+      confidence += SIGNALS.USER_SOME_FLAGS;
+      reasons.push(`${flaggedCount} flagged connections`);
+    } else {
+      confidence += 15;
+      reasons.push(`${flaggedCount} flagged connections`);
+    }
+
+    if (peerCount >= 5) {
+      confidence += SIGNALS.CLUSTER_MANY_PEERS;
+      reasons.push(`${peerCount} mutual suspicious peers`);
+    } else if (peerCount >= 2) {
+      confidence += SIGNALS.CLUSTER_SOME_PEERS;
+      reasons.push(`${peerCount} mutual suspicious peers`);
+    } else if (peerCount === 1) {
+      confidence += SIGNALS.CLUSTER_ONE_PEER;
+      reasons.push(`1 mutual suspicious peer`);
+    }
+
+    if (confidence < 30) continue;
+
+    const reason = `Suspicious cluster member — ${reasons.join(', ')}`;
+    const saved  = await saveFinding('user', userId, data.name, reason, confidence, {
+      flaggedFriendCount: flaggedCount,
+      suspectPeerCount:   peerCount,
+      suspectPeerNames:   suspectPeers.slice(0, 5).map(f => f.name),
+      phase:              'cluster',
+    });
+
+    if (saved) {
+      savedCount++;
+      logger.info(`[SASS] Cluster member: ${data.name} (${flaggedCount} flagged friends, ${peerCount} suspect peers)`);
+    }
+  }
+
+  logger.info(`[SASS] Phase 5 complete: ${savedCount} cluster members found`);
+  return savedCount;
 }
 
-/**
- * Run a full SASS scan
- */
-async function runFullScan(options = {}) {
-  const { userSampleSize = 30, groupSampleSize = 30, bioSampleSize = 20 } = options;
+// ─── Full Scan ────────────────────────────────────────────────────────────────
 
-  logger.info('[SASS] Starting full scan');
+async function runFullScan(options = {}) {
+  const {
+    groupDensitySample  = 250,
+    groupKeywordSample  = 150,
+    bioScanSample       = 75,
+    connectionSample    = 150,
+    clusterSample       = 150,
+  } = options;
+
+  logger.info('[SASS v2] Starting full scan');
 
   const results = {
-    usersFound: 0,
-    groupsFound: 0,
-    biosFound: 0,
-    startedAt: new Date(),
-    completedAt: null,
+    groupsByDensity:    0,
+    groupsByKeyword:    0,
+    usersByBio:         0,
+    usersByConnection:  0,
+    usersByCluster:     0,
+    startedAt:          new Date(),
+    completedAt:        null,
   };
 
   try {
-    results.usersFound = await analyzeUserNetworks(userSampleSize);
+    results.groupsByDensity   = await analyzeGroupDensity(groupDensitySample);
     await sleep(2000);
-    results.groupsFound = await analyzeGroupMemberships(groupSampleSize);
+    results.groupsByKeyword   = await scanGroupKeywords(groupKeywordSample);
     await sleep(2000);
-    results.biosFound = await scanBiosForKeywords(bioSampleSize);
-    results.completedAt = new Date();
+    results.usersByBio        = await scanUserBios(bioScanSample);
+    await sleep(2000);
+    results.usersByConnection = await analyzeUserConnections(connectionSample);
+    await sleep(2000);
+    results.usersByCluster    = await detectFriendClusters(clusterSample);
 
-    logger.info(`[SASS] Full scan complete. Users: ${results.usersFound}, Groups: ${results.groupsFound}, Bios: ${results.biosFound}`);
+    results.completedAt = new Date();
+    logger.info('[SASS v2] Full scan complete', results);
   } catch (err) {
-    logger.error(`[SASS] Scan failed: ${err.message}`);
+    logger.error(`[SASS v2] Scan failed: ${err.message}`);
     throw err;
   }
 
   return results;
 }
 
-// ─── Finding Management ──────────────────────────────────────────────────────
+// ─── Finding Management ───────────────────────────────────────────────────────
 
 async function getFindings(status = 'pending', limit = 50) {
-  const findings = await db.getAll(
+  return db.getAll(
     `SELECT * FROM sass_findings
      WHERE status = $1
      ORDER BY confidence DESC, found_at DESC
      LIMIT $2`,
     [status, limit]
   );
-  return findings;
 }
 
 async function getFindingStats() {
@@ -445,9 +759,8 @@ async function getFindingStats() {
     db.getOne("SELECT COUNT(*) AS n FROM sass_findings WHERE status = 'approved'"),
     db.getOne("SELECT COUNT(*) AS n FROM sass_findings WHERE status = 'rejected'"),
   ]);
-
   return {
-    pending: parseInt(pending.n),
+    pending:  parseInt(pending.n),
     approved: parseInt(approved.n),
     rejected: parseInt(rejected.n),
   };
@@ -459,24 +772,23 @@ async function approveFinding(findingId, reviewedBy) {
   if (finding.status !== 'pending') throw new Error('Finding already processed');
 
   await db.transaction(async (client) => {
-    // Update finding status
     await client.query(
-      `UPDATE sass_findings SET status = 'approved', reviewed_at = NOW(), reviewed_by = $1 WHERE id = $2`,
+      `UPDATE sass_findings
+       SET status = 'approved', reviewed_at = NOW(), reviewed_by = $1
+       WHERE id = $2`,
       [reviewedBy, findingId]
     );
 
     if (finding.type === 'user') {
-      // Flag the user
       await client.query(
         `INSERT INTO flagged_players (roblox_id, roblox_username, reason, flagged_by, source)
          VALUES ($1, $2, $3, $4, 'sass')
          ON CONFLICT (roblox_id) DO UPDATE SET
-           reason = EXCLUDED.reason,
+           reason     = EXCLUDED.reason,
            flagged_by = EXCLUDED.flagged_by`,
         [finding.target_id, finding.target_name, finding.reason, reviewedBy]
       );
     } else if (finding.type === 'group') {
-      // Add to watched groups
       await client.query(
         `INSERT INTO watched_groups (group_id, group_name, added_by, scan_reason, auto_rescan)
          VALUES ($1, $2, $3, $4, TRUE)
@@ -492,13 +804,12 @@ async function approveFinding(findingId, reviewedBy) {
 
 async function rejectFinding(findingId, reviewedBy) {
   const result = await db.run(
-    `UPDATE sass_findings SET status = 'rejected', reviewed_at = NOW(), reviewed_by = $1
+    `UPDATE sass_findings
+     SET status = 'rejected', reviewed_at = NOW(), reviewed_by = $1
      WHERE id = $2 AND status = 'pending'`,
     [reviewedBy, findingId]
   );
-
   if (result.rowCount === 0) throw new Error('Finding not found or already processed');
-
   logger.info(`[SASS] Finding ${findingId} rejected by ${reviewedBy}`);
 }
 
@@ -509,7 +820,7 @@ async function bulkApprove(findingIds, reviewedBy) {
       await approveFinding(id, reviewedBy);
       approved++;
     } catch (err) {
-      logger.warn(`[SASS] Failed to approve finding ${id}: ${err.message}`);
+      logger.warn(`[SASS] bulkApprove skipped ${id}: ${err.message}`);
     }
   }
   return approved;
@@ -517,7 +828,8 @@ async function bulkApprove(findingIds, reviewedBy) {
 
 async function bulkReject(findingIds, reviewedBy) {
   const result = await db.run(
-    `UPDATE sass_findings SET status = 'rejected', reviewed_at = NOW(), reviewed_by = $1
+    `UPDATE sass_findings
+     SET status = 'rejected', reviewed_at = NOW(), reviewed_by = $1
      WHERE id = ANY($2) AND status = 'pending'`,
     [reviewedBy, findingIds]
   );
@@ -526,10 +838,11 @@ async function bulkReject(findingIds, reviewedBy) {
 
 module.exports = {
   runFullScan,
-  analyzeUserNetworks,
-  analyzeGroupMemberships,
-  scanBiosForKeywords,
-  deepAnalyzeGroup,
+  analyzeGroupDensity,
+  scanGroupKeywords,
+  scanUserBios,
+  analyzeUserConnections,
+  detectFriendClusters,
   getFindings,
   getFindingStats,
   approveFinding,
