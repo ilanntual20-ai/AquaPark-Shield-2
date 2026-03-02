@@ -809,7 +809,7 @@
                 </tr>
               </thead>
               <tbody id="groups-body">
-                <tr><td colspan="6" class="empty">Loading…</td></tr>
+                <tr><td colspan="7" class="empty">Loading…</td></tr>
               </tbody>
             </table>
           </div>
@@ -1599,7 +1599,7 @@ async function loadGroups() {
   try {
     const d = await api('/admin/groups');
     if (!d.groups?.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="empty">No groups watched yet. Scan a group above to add it.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="empty">No groups watched yet. Scan a group above to add it.</td></tr>';
       return;
     }
     tbody.innerHTML = d.groups.map(g => `
@@ -1616,12 +1616,23 @@ async function loadGroups() {
             <span style="color:var(--muted)">Auto</span>
           </label>
         </td>
-        <td><button class="btn btn-danger btn-sm" onclick="removeGroup('${esc(g.group_id)}')">Remove</button></td>
+        <td style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn btn-ghost btn-sm" onclick="rescanGroup('${esc(g.group_id)}', '${esc(g.group_name || g.group_id)}')">↺ Rescan</button>
+          <button class="btn btn-danger btn-sm" onclick="removeGroup('${esc(g.group_id)}')">Remove</button>
+        </td>
       </tr>
     `).join('');
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty">${esc(e.message)}</td></tr>`;
   }
+}
+
+async function rescanGroup(groupId, groupName) {
+  if (!confirm(`Start a rescan of "${groupName}"?\nAll members will be re-flagged.`)) return;
+  try {
+    await api(`/admin/groups/${groupId}/rescan`, { method: 'POST' });
+    toast(`Rescan of "${groupName}" started. Check Scan Logs for progress.`, 'success');
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 async function toggleRescan(groupId, enabled) {
