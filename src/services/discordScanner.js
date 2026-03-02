@@ -6,29 +6,31 @@ const logger = require('../utils/logger');
 
 const DISCORD_API = 'https://discord.com/api/v10';
 
-// Create axios instance for Discord API
+// Create axios instance for Discord API — user token edition
 function createDiscordClient(userToken) {
   return axios.create({
     baseURL: DISCORD_API,
     timeout: 15000,
     headers: {
-      'Authorization': userToken,
-      'Content-Type': 'application/json',
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'Authorization':      userToken,          // user tokens: no "Bot " prefix
+      'Content-Type':       'application/json',
+      'User-Agent':         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'X-Discord-Locale':   'en-US',
+      'X-Debug-Options':    'bugReporterEnabled',
       'X-Super-Properties': Buffer.from(JSON.stringify({
-        os: 'Windows',
-        browser: 'Chrome',
-        device: '',
-        system_locale: 'en-US',
-        browser_user_agent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        browser_version: '120.0.0.0',
-        os_version: '10',
-        referrer: '',
-        referring_domain: '',
-        referrer_current: '',
+        os:                  'Windows',
+        browser:             'Chrome',
+        device:              '',
+        system_locale:       'en-US',
+        browser_user_agent:  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        browser_version:     '124.0.0.0',
+        os_version:          '10',
+        referrer:            '',
+        referring_domain:    '',
+        referrer_current:    '',
         referring_domain_current: '',
-        release_channel: 'stable',
-        client_build_number: 254573,
+        release_channel:     'stable',
+        client_build_number: 317640,
         client_event_source: null,
       })).toString('base64'),
     },
@@ -136,28 +138,29 @@ async function lookupDiscordUser(userToken, userId) {
   };
 }
 
-// Get Discord server info
+// Get Discord server info — user token compatible
+// with_counts=true is bot-only; user tokens use /guilds/{id} directly
 async function getServerInfo(userToken, serverId) {
   const client = createDiscordClient(userToken);
 
   try {
-    const guild = await rateLimitedRequest(client, 'get', `/guilds/${serverId}?with_counts=true`);
+    // /guilds/{id} works with user tokens (must be a member of the guild)
+    const guild = await rateLimitedRequest(client, 'get', `/guilds/${serverId}`);
     return {
-      id: guild.id,
-      name: guild.name,
-      icon: guild.icon
-        ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png`
-        : null,
-      ownerId: guild.owner_id,
-      memberCount: guild.approximate_member_count || null,
-      presenceCount: guild.approximate_presence_count || null,
-      description: guild.description || null,
-      vanityUrl: guild.vanity_url_code || null,
-      createdAt: new Date(Number(BigInt(guild.id) >> 22n) + 1420070400000).toISOString(),
+      id:           guild.id,
+      name:         guild.name,
+      icon:         guild.icon
+                      ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png`
+                      : null,
+      ownerId:      guild.owner_id,
+      memberCount:  guild.member_count || null,   // available when user is in guild
+      description:  guild.description || null,
+      vanityUrl:    guild.vanity_url_code || null,
+      createdAt:    new Date(Number(BigInt(guild.id) >> 22n) + 1420070400000).toISOString(),
     };
   } catch (err) {
     if (err.response?.status === 404 || err.response?.status === 403) {
-      return { error: 'Server not found or no access', status: err.response.status };
+      return { error: 'Server not found or token account is not a member of this server', status: err.response.status };
     }
     throw err;
   }
@@ -177,6 +180,7 @@ async function scanDiscordServer(userToken, serverId, flagBy = 'admin') {
     }
 
     // Fetch all members (paginated)
+    // User tokens: max limit=100 per request (1000 is bot-only)
     const members = [];
     let after = '0';
 
@@ -184,7 +188,7 @@ async function scanDiscordServer(userToken, serverId, flagBy = 'admin') {
       const batch = await rateLimitedRequest(
         client,
         'get',
-        `/guilds/${serverId}/members?limit=1000&after=${after}`
+        `/guilds/${serverId}/members?limit=100&after=${after}`
       );
 
       if (!batch || batch.length === 0) break;
@@ -194,10 +198,9 @@ async function scanDiscordServer(userToken, serverId, flagBy = 'admin') {
 
       logger.info(`[DiscordScanner] Fetched ${members.length} members from ${serverInfo.name}`);
 
-      // Small delay to avoid rate limits
-      await new Promise(r => setTimeout(r, 500));
+      await new Promise(r => setTimeout(r, 800));
 
-      if (batch.length < 1000) break;
+      if (batch.length < 100) break;
     }
 
     // Update or insert watched server
@@ -251,7 +254,7 @@ async function analyzeServerRisk(userToken, serverId) {
       return { error: serverInfo.error };
     }
 
-    // Fetch members
+    // Fetch members — user token compatible (limit=100)
     const members = [];
     let after = '0';
 
@@ -259,14 +262,14 @@ async function analyzeServerRisk(userToken, serverId) {
       const batch = await rateLimitedRequest(
         client,
         'get',
-        `/guilds/${serverId}/members?limit=1000&after=${after}`
+        `/guilds/${serverId}/members?limit=100&after=${after}`
       );
 
       if (!batch || batch.length === 0) break;
       members.push(...batch);
       after = batch[batch.length - 1].user.id;
-      await new Promise(r => setTimeout(r, 500));
-      if (batch.length < 1000) break;
+      await new Promise(r => setTimeout(r, 800));
+      if (batch.length < 100) break;
     }
 
     const memberIds = members.map(m => m.user.id);
@@ -377,7 +380,7 @@ async function scanRobloxLinks(userToken, serverId) {
       return { error: serverInfo.error };
     }
 
-    // Fetch all members
+    // Fetch all members — user token compatible (limit=100)
     const members = [];
     let after = '0';
 
@@ -385,7 +388,7 @@ async function scanRobloxLinks(userToken, serverId) {
       const batch = await rateLimitedRequest(
         client,
         'get',
-        `/guilds/${serverId}/members?limit=1000&after=${after}`
+        `/guilds/${serverId}/members?limit=100&after=${after}`
       );
 
       if (!batch || batch.length === 0) break;
@@ -394,8 +397,8 @@ async function scanRobloxLinks(userToken, serverId) {
 
       logger.info(`[DiscordScanner] Roblox Links: Fetched ${members.length} members from ${serverInfo.name}`);
 
-      await new Promise(r => setTimeout(r, 500));
-      if (batch.length < 1000) break;
+      await new Promise(r => setTimeout(r, 800));
+      if (batch.length < 100) break;
     }
 
     // Check each member's profile for Roblox connections

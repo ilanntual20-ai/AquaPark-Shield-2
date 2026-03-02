@@ -9,6 +9,7 @@ const db               = require('../database');
 const { requireAdmin } = require('../middleware/auth');
 const { adminLimiter } = require('../middleware/rateLimiter');
 const logger           = require('../utils/logger');
+const { scanGroup }    = require('../services/robloxScanner');
 
 router.use(adminLimiter, requireAdmin);
 
@@ -23,9 +24,8 @@ function paginate(req) {
 // ─── Stats ────────────────────────────────────────────────────────────────────
 router.get('/stats', async (req, res, next) => {
   try {
-    const [players, discord, groups, servers, keys, recentScans] = await Promise.all([
+    const [players, groups, servers, keys, recentScans] = await Promise.all([
       db.getOne('SELECT COUNT(*) AS n FROM flagged_players'),
-      db.getOne('SELECT COUNT(*) AS n FROM discord_flagged'),
       db.getOne('SELECT COUNT(*) AS n FROM watched_groups'),
       db.getOne('SELECT COUNT(*) AS n FROM watched_servers'),
       db.getOne('SELECT COUNT(*) AS n FROM api_keys WHERE is_active = TRUE'),
@@ -33,11 +33,10 @@ router.get('/stats', async (req, res, next) => {
     ]);
 
     res.json({
-      flaggedRobloxPlayers:  parseInt(players.n),
-      flaggedDiscordMembers: parseInt(discord.n),
-      watchedGroups:         parseInt(groups.n),
-      watchedServers:        parseInt(servers.n),
-      activeApiKeys:         parseInt(keys.n),
+      flaggedRobloxPlayers: parseInt(players.n),
+      watchedGroups:        parseInt(groups.n),
+      watchedServers:       parseInt(servers.n),
+      activeApiKeys:        parseInt(keys.n),
       recentScans,
     });
   } catch (err) { next(err); }
@@ -310,6 +309,32 @@ router.patch('/groups/:groupId', async (req, res, next) => {
     );
     if (result.rowCount === 0) return res.status(404).json({ error: 'Group not found' });
     res.json({ success: true });
+  } catch (err) { next(err); }
+});
+
+router.post('/groups/:groupId/rescan', async (req, res, next) => {
+  try {
+    const { groupId } = req.params;
+    const group = await db.getOne('SELECT * FROM watched_groups WHERE group_id = $1', [groupId]);
+    if (!group) return res.status(404).json({ error: 'Group not found' });
+
+    const by = req.apiKey?.name || 'admin';
+
+    const cookieSetting = await db.getOne(
+      "SELECT value FROM discovery_settings WHERE key = 'roblox_cookie'"
+    );
+    const cookie = cookieSetting?.value?.trim() || null;
+
+    res.json({
+      success:     true,
+      message:     `Rescan of "${group.group_name}" started. Check /admin/scans for progress.`,
+      groupId,
+      usingCookie: !!cookie,
+    });
+
+    scanGroup(groupId, by, group.scan_reason || '', cookie).catch(err =>
+      logger.error(`[Admin] Manual rescan failed for group ${groupId}`, { error: err.message })
+    );
   } catch (err) { next(err); }
 });
 
