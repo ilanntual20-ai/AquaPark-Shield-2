@@ -461,10 +461,12 @@ router.post('/sass/scan', async (req, res, next) => {
 });
 
 // POST /admin/sass/findings/:id/approve
+// Body (optional): { reason: "custom reason" }
 router.post('/sass/findings/:id/approve', async (req, res, next) => {
   try {
-    const by = req.apiKey?.name || 'admin';
-    const finding = await sass.approveFinding(parseInt(req.params.id), by);
+    const by     = req.apiKey?.name || 'admin';
+    const reason = typeof req.body.reason === 'string' ? req.body.reason : undefined;
+    const finding = await sass.approveFinding(parseInt(req.params.id), by, reason);
     res.json({ success: true, finding });
   } catch (err) {
     if (err.message === 'Finding not found') {

@@ -767,17 +767,22 @@ async function getFindingStats() {
   };
 }
 
-async function approveFinding(findingId, reviewedBy) {
+async function approveFinding(findingId, reviewedBy, customReason) {
   const finding = await db.getOne('SELECT * FROM sass_findings WHERE id = $1', [findingId]);
   if (!finding) throw new Error('Finding not found');
   if (finding.status !== 'pending') throw new Error('Finding already processed');
 
+  // Use custom reason if provided, otherwise fall back to the auto-generated one
+  const reason = (typeof customReason === 'string' && customReason.trim())
+    ? customReason.trim()
+    : finding.reason;
+
   await db.transaction(async (client) => {
     await client.query(
       `UPDATE sass_findings
-       SET status = 'approved', reviewed_at = NOW(), reviewed_by = $1
-       WHERE id = $2`,
-      [reviewedBy, findingId]
+       SET status = 'approved', reviewed_at = NOW(), reviewed_by = $1, reason = $2
+       WHERE id = $3`,
+      [reviewedBy, reason, findingId]
     );
 
     if (finding.type === 'user') {
@@ -787,14 +792,14 @@ async function approveFinding(findingId, reviewedBy) {
          ON CONFLICT (roblox_id) DO UPDATE SET
            reason     = EXCLUDED.reason,
            flagged_by = EXCLUDED.flagged_by`,
-        [finding.target_id, finding.target_name, finding.reason, reviewedBy]
+        [finding.target_id, finding.target_name, reason, reviewedBy]
       );
     } else if (finding.type === 'group') {
       await client.query(
         `INSERT INTO watched_groups (group_id, group_name, added_by, scan_reason, auto_rescan)
          VALUES ($1, $2, $3, $4, TRUE)
          ON CONFLICT (group_id) DO NOTHING`,
-        [finding.target_id, finding.target_name, reviewedBy, finding.reason]
+        [finding.target_id, finding.target_name, reviewedBy, reason]
       );
     }
   });

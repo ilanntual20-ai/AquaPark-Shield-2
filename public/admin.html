@@ -1732,8 +1732,10 @@ async function loadSassFindings() {
       return;
     }
     tbody.innerHTML = d.findings.map(f => {
-      const sourceInfo = f.source_info || {};
-      const confidenceColor = f.confidence >= 70 ? 'var(--green)' : f.confidence >= 40 ? 'var(--warning)' : 'var(--muted)';
+      const sourceInfo      = f.source_info || {};
+      const confidenceColor = f.confidence >= 70 ? 'var(--green)' : f.confidence >= 40 ? 'var(--yellow)' : 'var(--muted)';
+      const tag             = sassTagMap[f.id];
+      const escapedReason   = esc(f.reason).replace(/'/g, '&#39;');
       return `
       <tr data-finding-id="${f.id}">
         <td><input type="checkbox" class="sass-checkbox" value="${f.id}" /></td>
@@ -1742,6 +1744,7 @@ async function loadSassFindings() {
           <a href="${f.type === 'user' ? 'https://www.roblox.com/users/' + f.target_id : 'https://www.roblox.com/groups/' + f.target_id}"
              target="_blank" style="color:var(--white)">${esc(f.target_name || f.target_id)}</a>
           <div style="font-size:11px;color:var(--muted)">ID: ${f.target_id}</div>
+          ${tag ? `<div style="margin-top:5px"><span style="font-size:11px;background:var(--yellow-dim);color:var(--yellow);border-radius:5px;padding:2px 7px">${esc(tag)}</span></div>` : ''}
         </td>
         <td style="max-width:250px">
           <div>${esc(f.reason)}</div>
@@ -1751,9 +1754,10 @@ async function loadSassFindings() {
         <td style="color:${confidenceColor};font-weight:600">${f.confidence}%</td>
         <td style="color:var(--muted);white-space:nowrap">${fmtDate(f.found_at)}</td>
         <td>
-          <div style="display:flex;gap:6px">
-            <button class="btn btn-primary btn-sm" onclick="approveSassFinding(${f.id})">Approve</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" onclick="openSassApproveModal(${f.id}, '${escapedReason}')">Approve</button>
             <button class="btn btn-ghost btn-sm" onclick="rejectSassFinding(${f.id})">Reject</button>
+            <button class="btn btn-ghost btn-sm" onclick="openSassTagModal(${f.id})" title="Tag for investigation">🏷</button>
           </div>
         </td>
       </tr>
@@ -1778,14 +1782,6 @@ async function runSassScan() {
   }
 }
 
-async function approveSassFinding(id) {
-  try {
-    await api(`/admin/sass/findings/${id}/approve`, { method: 'POST' });
-    toast('Finding approved and target flagged.', 'success');
-    loadSassStats();
-    loadSassFindings();
-  } catch (e) { toast(e.message, 'error'); }
-}
 
 async function rejectSassFinding(id) {
   try {
@@ -2906,6 +2902,140 @@ if (saved) {
 
 // Load saved Discord token
 loadDiscordToken();
+</script>
+
+<!-- ── SASS Approve Modal ───────────────────────────────────────────────────── -->
+<div id="sass-approve-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);align-items:center;justify-content:center">
+  <div style="background:var(--surface);border:1px solid var(--border-l);border-radius:14px;padding:28px 28px 24px;width:100%;max-width:480px;margin:16px">
+    <div style="font-size:15px;font-weight:600;margin-bottom:18px">Approve Finding</div>
+
+    <div style="margin-bottom:14px">
+      <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px">Auto-generated reason</label>
+      <div id="sam-auto-reason" style="font-size:12.5px;color:var(--muted);background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;line-height:1.5"></div>
+    </div>
+
+    <div style="margin-bottom:20px">
+      <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px">Custom reason <span style="color:var(--muted)">(leave blank to keep auto)</span></label>
+      <textarea id="sam-custom-reason" rows="3"
+        placeholder="e.g. Confirmed condo host, seen in XYZ group…"
+        style="width:100%;background:var(--surface2);border:1px solid var(--border-l);border-radius:8px;padding:8px 10px;color:var(--text);font-size:13px;resize:vertical;font-family:inherit;box-sizing:border-box"></textarea>
+    </div>
+
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button class="btn btn-ghost btn-sm" onclick="closeSassApproveModal()">Cancel</button>
+      <button class="btn btn-primary btn-sm" onclick="confirmSassApprove()">Approve</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── SASS Tag Modal ──────────────────────────────────────────────────────── -->
+<div id="sass-tag-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);align-items:center;justify-content:center">
+  <div style="background:var(--surface);border:1px solid var(--border-l);border-radius:14px;padding:28px 28px 24px;width:100%;max-width:420px;margin:16px">
+    <div style="font-size:15px;font-weight:600;margin-bottom:6px">Tag Finding</div>
+    <div style="font-size:12.5px;color:var(--muted);margin-bottom:18px">Add a tag to mark this for later investigation.</div>
+
+    <div style="margin-bottom:8px">
+      <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px">Quick tags</label>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">
+        <button class="btn btn-ghost btn-sm" onclick="setTagPreset('investigating')">🔍 Investigating</button>
+        <button class="btn btn-ghost btn-sm" onclick="setTagPreset('confirmed')">✓ Confirmed</button>
+        <button class="btn btn-ghost btn-sm" onclick="setTagPreset('low priority')">↓ Low Priority</button>
+        <button class="btn btn-ghost btn-sm" onclick="setTagPreset('watch')">👁 Watch</button>
+      </div>
+    </div>
+
+    <div style="margin-bottom:20px">
+      <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px">Custom tag</label>
+      <input id="stm-tag-input" type="text" maxlength="50"
+        placeholder="e.g. needs screenshot, alt account…"
+        style="width:100%;background:var(--surface2);border:1px solid var(--border-l);border-radius:8px;padding:8px 10px;color:var(--text);font-size:13px;box-sizing:border-box" />
+    </div>
+
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button class="btn btn-ghost btn-sm" onclick="closeSassTagModal()">Cancel</button>
+      <button class="btn btn-primary btn-sm" onclick="confirmSassTag()">Save Tag</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── SASS Approve Modal ───────────────────────────────────────────────────────
+let _sassApproveId = null;
+
+function openSassApproveModal(id, autoReason) {
+  _sassApproveId = id;
+  document.getElementById('sam-auto-reason').textContent = autoReason || '—';
+  document.getElementById('sam-custom-reason').value = '';
+  const modal = document.getElementById('sass-approve-modal');
+  modal.style.display = 'flex';
+  setTimeout(() => document.getElementById('sam-custom-reason').focus(), 50);
+}
+
+function closeSassApproveModal() {
+  document.getElementById('sass-approve-modal').style.display = 'none';
+  _sassApproveId = null;
+}
+
+async function confirmSassApprove() {
+  if (!_sassApproveId) return;
+  const customReason = document.getElementById('sam-custom-reason').value.trim();
+  try {
+    await api(`/admin/sass/findings/${_sassApproveId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: customReason || undefined }),
+    });
+    toast('Finding approved and target flagged.', 'success');
+    closeSassApproveModal();
+    loadSassStats();
+    loadSassFindings();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// Close on backdrop click
+document.getElementById('sass-approve-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeSassApproveModal();
+});
+
+// ─── SASS Tag Modal ───────────────────────────────────────────────────────────
+let _sassTagId = null;
+
+// In-memory tag store — persists for the session
+const sassTagMap = {};
+
+function openSassTagModal(id) {
+  _sassTagId = id;
+  document.getElementById('stm-tag-input').value = sassTagMap[id] || '';
+  const modal = document.getElementById('sass-tag-modal');
+  modal.style.display = 'flex';
+  setTimeout(() => document.getElementById('stm-tag-input').focus(), 50);
+}
+
+function closeSassTagModal() {
+  document.getElementById('sass-tag-modal').style.display = 'none';
+  _sassTagId = null;
+}
+
+function setTagPreset(value) {
+  document.getElementById('stm-tag-input').value = value;
+  document.getElementById('stm-tag-input').focus();
+}
+
+async function confirmSassTag() {
+  if (!_sassTagId) return;
+  const tag = document.getElementById('stm-tag-input').value.trim();
+  if (tag) {
+    sassTagMap[_sassTagId] = tag;
+  } else {
+    delete sassTagMap[_sassTagId];
+  }
+  closeSassTagModal();
+  loadSassFindings(); // re-render to show updated tag
+  toast(tag ? `Tag "${tag}" saved.` : 'Tag removed.', 'success');
+}
+
+document.getElementById('sass-tag-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeSassTagModal();
+});
 </script>
 </body>
 </html>
