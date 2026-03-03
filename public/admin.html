@@ -1149,6 +1149,20 @@
   </main>
 </div><!-- #app -->
 
+<!-- Deployment banner — shown on server:shutdown, hidden after reload -->
+<div id="deploy-banner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:10000;
+  background:#f59e0b;color:#000;text-align:center;padding:10px 16px;font-size:13px;font-weight:600;
+  letter-spacing:.1px;box-shadow:0 2px 12px rgba(0,0,0,.3)">
+  ⚠ Deployment in progress — please don't make changes. Waiting for new version…
+</div>
+
+<!-- Reload banner — shown when new deployment is detected on reconnect -->
+<div id="reload-banner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:10000;
+  background:#22c55e;color:#000;text-align:center;padding:10px 16px;font-size:13px;font-weight:600;
+  box-shadow:0 2px 12px rgba(0,0,0,.3)">
+  ✓ New version deployed — reloading…
+</div>
+
 <div id="toasts"></div>
 
 <script>
@@ -1174,9 +1188,11 @@ const TITLES = {
 };
 
 // ─── WebSocket ───────────────────────────────────────────────────────────────
-let _ws              = null;
+let _ws               = null;
 let _wsReconnectTimer = null;
 let _sassFindingCount = 0;
+let _serverStartedAt  = null;  // set on first state:sync, compared on reconnect
+let _shutdownPending  = false; // true after server:shutdown received
 
 function connectWS() {
   if (_ws && _ws.readyState <= 1) return; // already open/connecting
@@ -1206,6 +1222,36 @@ function disconnectWS() {
   clearTimeout(_wsReconnectTimer);
   _ws?.close();
   _ws = null;
+}
+
+// Called when the server signals a data section changed on any device.
+// Only reloads the relevant section if that tab is currently active.
+function _onDataChanged(section) {
+  const activeTab = document.querySelector('.tab.active')?.id?.replace('tab-', '');
+  switch (section) {
+    case 'flagged':
+      if (activeTab === 'flagged') loadFlagged(flaggedPage);
+      break;
+    case 'discord_flagged':
+      if (activeTab === 'flagged') loadDiscordFlagged(discordPage);
+      break;
+    case 'groups':
+      if (activeTab === 'scan') loadGroups();
+      break;
+    case 'servers':
+      if (activeTab === 'scan') {/* loadServers() if ever added */}
+      break;
+    case 'scans':
+      if (activeTab === 'overview') loadScans();
+      if (activeTab === 'scan')     loadScanLogs(scanLogPage);
+      break;
+    case 'apikeys':
+      if (activeTab === 'keys') loadKeys();
+      break;
+    case 'requests':
+      if (activeTab === 'requests') { loadPendingRequests(); loadRequestHistory(); loadRequestStats(); }
+      break;
+  }
 }
 
 // Restore full UI state when connecting/reconnecting (new device, page reload mid-scan)
@@ -1284,9 +1330,62 @@ function handleWsEvent({ type, data }) {
       console.debug('[WS] Authenticated');
       break;
 
-    // ── State sync (new device / reconnect) ───────────────────────────────
-    case 'state:sync':
+    // ── State sync (new device / reconnect / deployment) ──────────────────
+    case 'state:sync': {
+      const newStartedAt = data.serverStartedAt;
+      if (_serverStartedAt && newStartedAt && newStartedAt !== _serverStartedAt) {
+        // Server restarted → new deployment detected
+        document.getElementById('deploy-banner').style.display = 'none';
+        document.getElementById('reload-banner').style.display = 'block';
+        setTimeout(() => location.reload(), 2000);
+        return;
+      }
+      _serverStartedAt  = newStartedAt;
+      _shutdownPending  = false;
       _restoreState(data);
+      break;
+    }
+
+    // ── Deployment notifications ──────────────────────────────────────────
+    case 'server:shutdown':
+      _shutdownPending = true;
+      document.getElementById('deploy-banner').style.display = 'block';
+      break;
+
+    // ── Live stats (any device, any action that changes counts) ───────────
+    case 'stats:update':
+      if (data.flaggedPlayers        !== undefined) set('s-players', data.flaggedPlayers.toLocaleString());
+      if (data.flaggedDiscordMembers  !== undefined) set('s-discord', data.flaggedDiscordMembers.toLocaleString());
+      if (data.watchedGroups         !== undefined) set('s-groups',  data.watchedGroups.toLocaleString());
+      if (data.activeApiKeys         !== undefined) set('s-keys',    data.activeApiKeys.toLocaleString());
+      break;
+
+    // ── Generic data section changed (any admin action) ───────────────────
+    case 'data:changed':
+      _onDataChanged(data.section);
+      break;
+
+    // ── Finding reviewed by any admin ─────────────────────────────────────
+    case 'findings:status_change': {
+      // Remove the row from the SASS table if it's visible
+      const row = document.querySelector(`[data-finding-id="${data.id}"]`);
+      if (row) {
+        row.style.transition = 'opacity .3s';
+        row.style.opacity    = '0';
+        setTimeout(() => row.remove(), 300);
+      }
+      // Update nav badge (decrement)
+      const badge = document.getElementById('nav-sass-count');
+      const cur   = Math.max(0, (parseInt(badge.textContent) || 0) - 1);
+      if (cur > 0) { badge.textContent = cur; }
+      else         { badge.style.display = 'none'; }
+      break;
+    }
+
+    // ── Bulk approve/reject by any admin ──────────────────────────────────
+    case 'findings:bulk_change':
+      loadSassFindings();
+      loadSassStats();
       break;
 
     // ── SASS scan events ──────────────────────────────────────────────────
@@ -1394,7 +1493,7 @@ function handleWsEvent({ type, data }) {
 
     case 'scan:complete':
       toast(`Scan done: "${esc(data.groupName)}" — ${data.total.toLocaleString()} members flagged`, 'success');
-      loadStats();
+      // stats:update will follow automatically via broadcastStats() in robloxScanner
       if (document.getElementById('tab-overview').classList.contains('active')) loadScans();
       if (document.getElementById('tab-scan').classList.contains('active'))     { loadGroups(); loadScanLogs(1); }
       break;

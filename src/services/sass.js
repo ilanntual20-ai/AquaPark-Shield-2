@@ -1143,7 +1143,7 @@ async function runFullScan(options = {}) {
  * Only touches 'pending' rows — approved/rejected have already been reviewed.
  */
 async function cleanupFindings() {
-  const [lowConf, bigGroup] = await Promise.all([
+  const [lowConf, bigGroup, alreadyWatched] = await Promise.all([
     db.run(
       `DELETE FROM sass_findings
        WHERE status = 'pending' AND confidence < 30`
@@ -1154,19 +1154,31 @@ async function cleanupFindings() {
          AND status = 'pending'
          AND (source_info->>'totalMembers')::numeric > 100000`
     ),
+    db.run(
+      `DELETE FROM sass_findings
+       WHERE type = 'group'
+         AND status = 'pending'
+         AND target_id IN (SELECT group_id FROM watched_groups)`
+    ),
   ]);
 
-  const removed = (lowConf.rowCount || 0) + (bigGroup.rowCount || 0);
+  const removed = (lowConf.rowCount || 0) + (bigGroup.rowCount || 0) + (alreadyWatched.rowCount || 0);
   if (removed > 0) {
-    logger.info(`[SASS] Cleanup: removed ${lowConf.rowCount} low-confidence + ${bigGroup.rowCount} oversized-group findings`);
+    logger.info(`[SASS] Cleanup: removed ${lowConf.rowCount} low-confidence, ${bigGroup.rowCount} oversized-group, ${alreadyWatched.rowCount} already-watched findings`);
   }
-  return { lowConfidence: lowConf.rowCount || 0, oversizedGroup: bigGroup.rowCount || 0, total: removed };
+  return {
+    lowConfidence:  lowConf.rowCount       || 0,
+    oversizedGroup: bigGroup.rowCount      || 0,
+    alreadyWatched: alreadyWatched.rowCount || 0,
+    total:          removed,
+  };
 }
 
 async function getFindings(status = 'pending', limit = 50) {
   return db.getAll(
     `SELECT * FROM sass_findings
      WHERE status = $1
+       AND NOT (type = 'group' AND target_id IN (SELECT group_id FROM watched_groups))
      ORDER BY confidence DESC, found_at DESC
      LIMIT $2`,
     [status, limit]
@@ -1239,6 +1251,8 @@ async function approveFinding(findingId, reviewedBy, customReason) {
     logger.info(`[SASS] Finding ${findingId} approved by ${reviewedBy}`);
   }
 
+  ws.broadcast('findings:status_change', { id: findingId, status: 'approved' });
+  ws.broadcastStats();
   return finding;
 }
 
@@ -1251,6 +1265,7 @@ async function rejectFinding(findingId, reviewedBy) {
   );
   if (result.rowCount === 0) throw new Error('Finding not found or already processed');
   logger.info(`[SASS] Finding ${findingId} rejected by ${reviewedBy}`);
+  ws.broadcast('findings:status_change', { id: findingId, status: 'rejected' });
 }
 
 async function bulkApprove(findingIds, reviewedBy) {
@@ -1263,6 +1278,10 @@ async function bulkApprove(findingIds, reviewedBy) {
       logger.warn(`[SASS] bulkApprove skipped ${id}: ${err.message}`);
     }
   }
+  if (approved > 0) {
+    ws.broadcast('findings:bulk_change', { action: 'approved', count: approved });
+    ws.broadcastStats();
+  }
   return approved;
 }
 
@@ -1273,6 +1292,9 @@ async function bulkReject(findingIds, reviewedBy) {
      WHERE id = ANY($2) AND status = 'pending'`,
     [reviewedBy, findingIds]
   );
+  if (result.rowCount > 0) {
+    ws.broadcast('findings:bulk_change', { action: 'rejected', count: result.rowCount });
+  }
   return result.rowCount;
 }
 

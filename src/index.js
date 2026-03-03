@@ -103,4 +103,12 @@ start().catch((err) => {
   process.exit(1);
 });
 
+// ─── Graceful shutdown (Railway / Docker SIGTERM) ─────────────────────────────
+process.on('SIGTERM', () => {
+  logger.info('[Server] SIGTERM received — broadcasting shutdown to admin clients');
+  ws.broadcastShutdown();
+  // Give clients 1s to receive the message before the process dies
+  setTimeout(() => process.exit(0), 1_000);
+});
+
 module.exports = app;

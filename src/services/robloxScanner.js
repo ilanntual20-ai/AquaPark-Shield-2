@@ -153,6 +153,9 @@ async function scanGroup(groupId, flaggedBy = 'system', scanReason = '', cookie 
     `, [members.length, groupName, scanId]);
 
     ws.broadcast('scan:complete', { scanId, groupId: String(groupId), groupName, total: members.length });
+    ws.broadcastStats();
+    ws.broadcast('data:changed', { section: 'groups' });
+    ws.broadcast('data:changed', { section: 'scans' });
     logger.info(`[RobloxScanner] Scan complete — "${groupName}": ${members.length} players flagged`);
     return { scanId, groupName, totalFlagged: members.length };
 

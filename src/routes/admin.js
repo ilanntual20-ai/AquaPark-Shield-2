@@ -9,6 +9,7 @@ const db               = require('../database');
 const { requireAdmin } = require('../middleware/auth');
 const { adminLimiter } = require('../middleware/rateLimiter');
 const logger           = require('../utils/logger');
+const ws               = require('../ws');
 const { scanGroup }    = require('../services/robloxScanner');
 
 router.use(adminLimiter, requireAdmin);
@@ -91,6 +92,8 @@ router.post('/flagged', async (req, res, next) => {
     `, [String(robloxId), username || null, reason || 'Manually flagged', by, notes || null]);
 
     logger.info(`Player manually flagged: ${robloxId}`, { by });
+    ws.broadcastStats();
+    ws.broadcast('data:changed', { section: 'flagged' });
     res.status(201).json({ success: true, robloxId: String(robloxId) });
   } catch (err) { next(err); }
 });
@@ -163,6 +166,7 @@ router.post('/flagged/mass', async (req, res, next) => {
     }
 
     logger.info(`[MassFlag] ${flagged}/${entries.length} players flagged`, { by });
+    if (flagged > 0) { ws.broadcastStats(); ws.broadcast('data:changed', { section: 'flagged' }); }
     res.json({ success: true, flagged, notFound, total: entries.length });
   } catch (err) { next(err); }
 });
@@ -188,6 +192,7 @@ router.post('/flagged/deduplicate', async (req, res, next) => {
     `);
     const removed = result.rowCount ?? 0;
     logger.info(`[Deduplicate] Removed ${removed} duplicate username entries`, { by: req.apiKey?.name });
+    if (removed > 0) { ws.broadcastStats(); ws.broadcast('data:changed', { section: 'flagged' }); }
     res.json({ success: true, removed });
   } catch (err) { next(err); }
 });
@@ -197,6 +202,8 @@ router.delete('/flagged/:robloxId', async (req, res, next) => {
     const result = await db.run('DELETE FROM flagged_players WHERE roblox_id = $1', [req.params.robloxId]);
     if (result.rowCount === 0) return res.status(404).json({ error: 'Player not found' });
     logger.info(`Player unflagged: ${req.params.robloxId}`, { by: req.apiKey?.name });
+    ws.broadcastStats();
+    ws.broadcast('data:changed', { section: 'flagged' });
     res.json({ success: true, robloxId: req.params.robloxId });
   } catch (err) { next(err); }
 });
@@ -244,6 +251,8 @@ router.post('/discord-flagged', async (req, res, next) => {
     `, [String(discordId), username || null, by, notes || null]);
 
     logger.info(`Discord member manually flagged: ${discordId}`, { by });
+    ws.broadcastStats();
+    ws.broadcast('data:changed', { section: 'discord_flagged' });
     res.status(201).json({ success: true, discordId: String(discordId) });
   } catch (err) { next(err); }
 });
@@ -252,6 +261,8 @@ router.delete('/discord-flagged/:discordId', async (req, res, next) => {
   try {
     const result = await db.run('DELETE FROM discord_flagged WHERE discord_id = $1', [req.params.discordId]);
     if (result.rowCount === 0) return res.status(404).json({ error: 'Discord member not found' });
+    ws.broadcastStats();
+    ws.broadcast('data:changed', { section: 'discord_flagged' });
     res.json({ success: true });
   } catch (err) { next(err); }
 });
@@ -280,6 +291,8 @@ router.post('/apikeys', async (req, res, next) => {
     );
 
     logger.info(`API key created: "${name}"`, { by: req.apiKey?.name });
+    ws.broadcastStats();
+    ws.broadcast('data:changed', { section: 'apikeys' });
     res.status(201).json({ success: true, key, name: name.trim(), isAdmin: !!isAdmin, note: 'Save this key — it cannot be recovered.' });
   } catch (err) { next(err); }
 });
@@ -289,6 +302,8 @@ router.delete('/apikeys/:id', async (req, res, next) => {
     const result = await db.run('UPDATE api_keys SET is_active = FALSE WHERE id = $1', [req.params.id]);
     if (result.rowCount === 0) return res.status(404).json({ error: 'API key not found' });
     logger.info(`API key deactivated: id=${req.params.id}`, { by: req.apiKey?.name });
+    ws.broadcastStats();
+    ws.broadcast('data:changed', { section: 'apikeys' });
     res.json({ success: true });
   } catch (err) { next(err); }
 });
@@ -308,6 +323,7 @@ router.patch('/groups/:groupId', async (req, res, next) => {
       [!!req.body.autoRescan, req.params.groupId]
     );
     if (result.rowCount === 0) return res.status(404).json({ error: 'Group not found' });
+    ws.broadcast('data:changed', { section: 'groups' });
     res.json({ success: true });
   } catch (err) { next(err); }
 });
@@ -342,6 +358,8 @@ router.delete('/groups/:groupId', async (req, res, next) => {
   try {
     const result = await db.run('DELETE FROM watched_groups WHERE group_id = $1', [req.params.groupId]);
     if (result.rowCount === 0) return res.status(404).json({ error: 'Group not found' });
+    ws.broadcastStats();
+    ws.broadcast('data:changed', { section: 'groups' });
     res.json({ success: true });
   } catch (err) { next(err); }
 });
@@ -358,6 +376,7 @@ router.delete('/servers/:serverId', async (req, res, next) => {
   try {
     const result = await db.run('DELETE FROM watched_servers WHERE server_id = $1', [req.params.serverId]);
     if (result.rowCount === 0) return res.status(404).json({ error: 'Server not found' });
+    ws.broadcast('data:changed', { section: 'servers' });
     res.json({ success: true });
   } catch (err) { next(err); }
 });
@@ -621,6 +640,9 @@ router.post('/requests/:id/approve', async (req, res, next) => {
       `Welcome to Shield!`
     );
 
+    ws.broadcastStats();
+    ws.broadcast('data:changed', { section: 'requests' });
+    ws.broadcast('data:changed', { section: 'apikeys' });
     res.json({
       success: true,
       key,
@@ -661,6 +683,7 @@ router.post('/requests/:id/reject', async (req, res, next) => {
 
     const dmSent = await sendDM(request.discord_id, rejectMessage);
 
+    ws.broadcast('data:changed', { section: 'requests' });
     res.json({
       success: true,
       dmSent,
@@ -674,6 +697,7 @@ router.delete('/requests/:id', async (req, res, next) => {
   try {
     const result = await db.run('DELETE FROM api_requests WHERE id = $1', [req.params.id]);
     if (result.rowCount === 0) return res.status(404).json({ error: 'Request not found' });
+    ws.broadcast('data:changed', { section: 'requests' });
     res.json({ success: true });
   } catch (err) { next(err); }
 });

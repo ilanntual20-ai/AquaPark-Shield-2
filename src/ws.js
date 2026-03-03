@@ -4,32 +4,38 @@
  * WebSocket broadcast server with full live-state sync.
  *
  * New clients connecting mid-scan get an immediate state:sync with:
- *   - Current SASS scan progress (phases done, current phase, finding count)
+ *   - serverStartedAt  → client reloads page if this changed (= new deployment)
+ *   - Current SASS scan progress
  *   - All currently running group scans
  *
  * Events broadcast to all connected admins:
- *   state:sync        – sent on auth to new client  { sass, scans }
- *   sass:scan_start   – full scan begun
- *   sass:phase_start  – phase started               { phaseNum, phase, totalPhases }
- *   sass:phase_done   – phase finished              { phaseNum, phase, result, durationMs }
- *   sass:finding      – new finding saved           { type, targetId, targetName, confidence }
- *   sass:scan_complete – full scan finished         { results }
- *   sass:scan_error   – scan failed                 { error, phaseNum, phase }
- *   scan:start        – group scan started          { scanId, groupId, groupName }
- *   scan:progress     – members fetched so far      { scanId, groupId, groupName, count }
- *   scan:complete     – group scan done             { scanId, groupId, groupName, total }
- *   scan:error        – group scan failed           { scanId, groupId, error }
+ *   state:sync           – sent on auth                { serverStartedAt, sass, scans }
+ *   server:shutdown      – deployment starting         {}
+ *   stats:update         – counts changed              { flaggedPlayers, watchedGroups }
+ *   sass:scan_start      – full scan begun
+ *   sass:phase_start     – phase started               { phaseNum, phase, totalPhases }
+ *   sass:phase_done      – phase finished              { phaseNum, phase, result, durationMs }
+ *   sass:finding         – new finding saved           { type, targetId, targetName, confidence }
+ *   sass:scan_complete   – full scan finished          { results }
+ *   sass:scan_error      – scan failed                 { error, phaseNum, phase }
+ *   findings:status_change – single finding reviewed  { id, status }
+ *   findings:bulk_change   – multiple findings changed {}
+ *   scan:start           – group scan started          { scanId, groupId, groupName }
+ *   scan:progress        – members fetched so far      { scanId, groupId, groupName, count }
+ *   scan:complete        – group scan done             { scanId, groupId, groupName, total }
+ *   scan:error           – group scan failed           { scanId, groupId, error }
  */
 
 const { WebSocketServer } = require('ws');
 const logger = require('./utils/logger');
 const db     = require('./database');
 
+const serverStartedAt = new Date().toISOString();
+
 let wss = null;
-const admins = new Set(); // authenticated sockets only
+const admins = new Set();
 
 // ─── Live State ───────────────────────────────────────────────────────────────
-// Maintained so newly connecting clients get a full state:sync immediately.
 const liveState = {
   sass: {
     running:        false,
@@ -37,7 +43,7 @@ const liveState = {
     phaseNum:       0,
     phase:          null,
     totalPhases:    8,
-    phasesComplete: [],   // [{ phase, phaseNum, result, durationMs }]
+    phasesComplete: [],
     findingCount:   0,
     error:          null,
   },
@@ -48,62 +54,40 @@ function _updateLiveState(type, data) {
   switch (type) {
     case 'sass:scan_start':
       liveState.sass = {
-        running:        true,
-        startedAt:      data.startedAt || new Date().toISOString(),
-        phaseNum:       0,
-        phase:          'Starting…',
-        totalPhases:    data.totalPhases || 8,
-        phasesComplete: [],
-        findingCount:   0,
-        error:          null,
+        running: true, startedAt: data.startedAt || new Date().toISOString(),
+        phaseNum: 0, phase: 'Starting…', totalPhases: data.totalPhases || 8,
+        phasesComplete: [], findingCount: 0, error: null,
       };
       break;
-
     case 'sass:phase_start':
       liveState.sass.phaseNum = data.phaseNum;
       liveState.sass.phase    = data.phase;
       break;
-
     case 'sass:phase_done':
       liveState.sass.phasesComplete.push({
-        phase:      data.phase,
-        phaseNum:   data.phaseNum,
-        result:     data.result,
-        durationMs: data.durationMs,
+        phase: data.phase, phaseNum: data.phaseNum,
+        result: data.result, durationMs: data.durationMs,
       });
       break;
-
     case 'sass:finding':
       liveState.sass.findingCount = (liveState.sass.findingCount || 0) + 1;
       break;
-
     case 'sass:scan_complete':
-      liveState.sass.running  = false;
-      liveState.sass.phase    = 'Complete';
-      liveState.sass.error    = null;
+      liveState.sass.running = false;
+      liveState.sass.phase   = 'Complete';
+      liveState.sass.error   = null;
       break;
-
     case 'sass:scan_error':
-      liveState.sass.running  = false;
-      liveState.sass.phase    = `Failed: ${data.error}`;
-      liveState.sass.error    = data.error;
+      liveState.sass.running = false;
+      liveState.sass.phase   = `Failed: ${data.error}`;
+      liveState.sass.error   = data.error;
       break;
-
     case 'scan:start':
-      liveState.scans[data.scanId] = {
-        scanId:    data.scanId,
-        groupId:   data.groupId,
-        groupName: data.groupName,
-        count:     0,
-      };
+      liveState.scans[data.scanId] = { scanId: data.scanId, groupId: data.groupId, groupName: data.groupName, count: 0 };
       break;
-
     case 'scan:progress':
-      if (liveState.scans[data.scanId]) {
-        liveState.scans[data.scanId].count = data.count;
-      }
+      if (liveState.scans[data.scanId]) liveState.scans[data.scanId].count = data.count;
       break;
-
     case 'scan:complete':
     case 'scan:error':
       delete liveState.scans[data.scanId];
@@ -125,7 +109,7 @@ async function _isValidAdminKey(key) {
 }
 
 function _send(socket, type, data = {}) {
-  if (socket.readyState !== 1 /* OPEN */) return;
+  if (socket.readyState !== 1) return;
   socket.send(JSON.stringify({ type, data, ts: Date.now() }), (err) => {
     if (err) admins.delete(socket);
   });
@@ -150,14 +134,12 @@ function init(server) {
             authed = true;
             clearTimeout(authTimeout);
             admins.add(socket);
-
-            // Send auth confirmation + full current state in one go
             _send(socket, 'auth:ok');
             _send(socket, 'state:sync', {
+              serverStartedAt,
               sass:  { ...liveState.sass, phasesComplete: [...liveState.sass.phasesComplete] },
               scans: Object.values(liveState.scans),
             });
-
             logger.debug(`[WS] Admin connected (${admins.size} total)`);
           } else {
             _send(socket, 'auth:fail');
@@ -170,7 +152,6 @@ function init(server) {
     socket.on('close', () => {
       clearTimeout(authTimeout);
       admins.delete(socket);
-      logger.debug(`[WS] Client disconnected (${admins.size} remaining)`);
     });
 
     socket.on('error', () => admins.delete(socket));
@@ -180,19 +161,43 @@ function init(server) {
 }
 
 // ─── Broadcast ────────────────────────────────────────────────────────────────
-/**
- * Broadcast an event to all authenticated admin clients
- * and update the internal live state for new clients joining later.
- */
 function broadcast(type, data = {}) {
   _updateLiveState(type, data);
   if (!wss || admins.size === 0) return;
   const msg = JSON.stringify({ type, data, ts: Date.now() });
   for (const socket of admins) {
-    if (socket.readyState === 1 /* OPEN */) {
+    if (socket.readyState === 1) {
       socket.send(msg, (err) => { if (err) admins.delete(socket); });
     }
   }
 }
 
-module.exports = { init, broadcast };
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Fetch live counts from DB and broadcast stats:update to all clients. */
+async function broadcastStats() {
+  try {
+    const [players, discord, groups, keys] = await Promise.all([
+      db.getOne('SELECT COUNT(*) AS n FROM flagged_players'),
+      db.getOne('SELECT COUNT(*) AS n FROM discord_flagged'),
+      db.getOne('SELECT COUNT(*) AS n FROM watched_groups'),
+      db.getOne('SELECT COUNT(*) AS n FROM api_keys WHERE is_active = TRUE'),
+    ]);
+    broadcast('stats:update', {
+      flaggedPlayers:        parseInt(players?.n  ?? 0),
+      flaggedDiscordMembers: parseInt(discord?.n  ?? 0),
+      watchedGroups:         parseInt(groups?.n   ?? 0),
+      activeApiKeys:         parseInt(keys?.n     ?? 0),
+    });
+  } catch { /* non-critical */ }
+}
+
+/**
+ * Broadcast server:shutdown to warn clients a deployment is starting.
+ * Call this on SIGTERM before the process exits.
+ */
+function broadcastShutdown() {
+  broadcast('server:shutdown', {});
+}
+
+module.exports = { init, broadcast, broadcastStats, broadcastShutdown };
