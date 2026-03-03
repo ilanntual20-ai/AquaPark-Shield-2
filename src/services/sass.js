@@ -16,6 +16,7 @@
 const axios  = require('axios');
 const db     = require('../database');
 const logger = require('../utils/logger');
+const ws     = require('../ws');
 const { scanGroup } = require('./robloxScanner');
 
 const API = {
@@ -51,6 +52,9 @@ const SIGNALS = {
   CLUSTER_SOME_PEERS:    22,  // 2–4 mutual suspicious peers
   CLUSTER_ONE_PEER:      12,  // 1 mutual suspicious peer
 
+  // Caesar cipher evasion (Phase 3 bonus)
+  USER_CAESAR_BIO:       40,  // NSFW keywords found after Caesar decode of bio
+
   // Game / avatar / follower signals (Phases 6–8)
   GAME_NSFW_KEYWORDS:    65,  // User CREATED a game with NSFW keyword
   AVATAR_KEYWORD_ITEM:   35,  // Equipped item name contains NSFW keyword
@@ -69,7 +73,7 @@ const KEYWORDS_HARD = [
   'scented', 'scentedcon',
   'r63', 'r 63',
   'erp', 'e.r.p',
-  'wl', 'whitelist', 'invite only', 'link in bio', 'telegram',
+  'wl', 'whitelist', 'invite only', 'link in bio', 'telegram', 'read bio', '.gg/'
 ];
 
 const KEYWORDS_SOFT = [
@@ -91,6 +95,12 @@ const KEYWORDS_DISCORD = [
 // Known suspicious morph/body-package asset IDs.
 // Starts nearly empty — populated manually as findings are approved.
 const SUSPICIOUS_ASSET_IDS = new Set([
+  124224117222511,
+  116804220803681,
+  18268179280,
+  123983419326582,
+  78948831032145,
+  18281424266,
   // add asset IDs here as they are confirmed, e.g.: 123456789
 ]);
 
@@ -125,6 +135,33 @@ function scanKeywords(text) {
     soft:    KEYWORDS_SOFT.filter(k => lower.includes(k)),
     discord: KEYWORDS_DISCORD.filter(k => lower.includes(k)),
   };
+}
+
+/** Shift every letter in `text` back by `shift` positions (Caesar decode). */
+function decodeCaesar(text, shift) {
+  return text.replace(/[a-zA-Z]/g, (ch) => {
+    const base = ch >= 'a' ? 97 : 65;
+    return String.fromCharCode(((ch.charCodeAt(0) - base - shift + 26) % 26) + base);
+  });
+}
+
+/**
+ * Try all 25 Caesar shifts on `text`.
+ * Returns the shift with the most hard+discord keyword hits, or null if none.
+ */
+function scanCaesarCipher(text) {
+  if (!text || typeof text !== 'string') return null;
+  let best = null;
+  for (let shift = 1; shift <= 25; shift++) {
+    const decoded = decodeCaesar(text, shift);
+    const kw      = scanKeywords(decoded);
+    const hits    = kw.hard.length + kw.discord.length;
+    if (hits === 0) continue;
+    if (!best || hits > best.hits) {
+      best = { shift, decoded, keywords: [...kw.hard, ...kw.discord], hits };
+    }
+  }
+  return best;
 }
 
 async function getFlaggedUserSample(limit) {
@@ -174,6 +211,12 @@ async function saveFinding(type, targetId, targetName, reason, confidence, sourc
          status      = 'pending'`,
       [type, String(targetId), targetName, reason, Math.min(100, Math.round(confidence)), JSON.stringify(sourceInfo)]
     );
+    ws.broadcast('sass:finding', {
+      type,
+      targetId:   String(targetId),
+      targetName,
+      confidence: Math.min(100, Math.round(confidence)),
+    });
     return true;
   } catch (err) {
     logger.error(`[SASS] saveFinding error: ${err.message}`);
@@ -250,6 +293,37 @@ async function fetchUserFollowers(userId) {
     const r = await axios.get(`${API.friends}/users/${userId}/followers?limit=100`, { timeout: 10_000 });
     return r.data.data || [];
   } catch { return []; }
+}
+
+// ─── Scan State ───────────────────────────────────────────────────────────────
+// In-memory state updated live as runFullScan() progresses.
+// Polled by GET /admin/sass/scan/status.
+const scanState = {
+  running:        false,
+  startedAt:      null,
+  completedAt:    null,
+  phase:          null,   // human-readable current phase name
+  phaseNum:       0,      // 1–8
+  totalPhases:    8,
+  phasesComplete: [],     // [{ phase, phaseNum, result, durationMs }]
+  results:        {},     // partial results accumulated so far
+  error:          null,
+};
+
+function getScanState() {
+  return { ...scanState, phasesComplete: [...scanState.phasesComplete] };
+}
+
+async function _phaseRun(num, name, fn) {
+  scanState.phaseNum = num;
+  scanState.phase    = name;
+  ws.broadcast('sass:phase_start', { phaseNum: num, phase: name, totalPhases: 8 });
+  const t0         = Date.now();
+  const result     = await fn();
+  const durationMs = Date.now() - t0;
+  scanState.phasesComplete.push({ phase: name, phaseNum: num, result, durationMs });
+  ws.broadcast('sass:phase_done', { phaseNum: num, phase: name, result, durationMs });
+  return result;
 }
 
 // ─── Phase 1: Group Density Analysis ─────────────────────────────────────────
@@ -532,6 +606,16 @@ async function scanUserBios(sampleSize = 75) {
         reasons.push(`Soft keywords: ${bioKw.soft.slice(0, 2).join(', ')}`);
       }
 
+      // Caesar cipher evasion check — only when no plaintext hit found
+      let caesarHit = null;
+      if (bioKw.hard.length === 0 && bioKw.discord.length === 0 && profile?.description) {
+        caesarHit = scanCaesarCipher(profile.description);
+        if (caesarHit) {
+          confidence += SIGNALS.USER_CAESAR_BIO;
+          reasons.push(`Caesar+${caesarHit.shift} decode: ${caesarHit.keywords.slice(0, 3).join(', ')}`);
+        }
+      }
+
       // Bonus: new accounts with any suspicion are higher risk
       if (profile && confidence > 0) {
         const ageDays = (Date.now() - new Date(profile.created).getTime()) / 86_400_000;
@@ -546,10 +630,12 @@ async function scanUserBios(sampleSize = 75) {
 
       const reason = reasons.join(' | ');
       const saved  = await saveFinding('user', friend.id, friend.name, reason, confidence, {
-        signals:    reasons,
-        bioPreview: profile?.description?.substring(0, 200) || '',
-        keywords:   [...bioKw.hard, ...bioKw.discord, ...bioKw.soft, ...usernameKw.hard].slice(0, 10),
-        foundVia:   user.roblox_username || user.roblox_id,
+        signals:       reasons,
+        bioPreview:    profile?.description?.substring(0, 200) || '',
+        keywords:      [...bioKw.hard, ...bioKw.discord, ...bioKw.soft, ...usernameKw.hard].slice(0, 10),
+        foundVia:      user.roblox_username || user.roblox_id,
+        caesarShift:   caesarHit?.shift   ?? null,
+        caesarDecoded: caesarHit?.decoded?.substring(0, 200) ?? null,
       });
 
       if (saved) {
@@ -972,7 +1058,22 @@ async function runFullScan(options = {}) {
     followerScanSample  = 100,
   } = options;
 
+  if (scanState.running) {
+    throw new Error('A SASS scan is already running');
+  }
+
+  // Reset state
+  scanState.running        = true;
+  scanState.startedAt      = new Date();
+  scanState.completedAt    = null;
+  scanState.phase          = null;
+  scanState.phaseNum       = 0;
+  scanState.phasesComplete = [];
+  scanState.results        = {};
+  scanState.error          = null;
+
   logger.info('[SASS v2] Starting full scan');
+  ws.broadcast('sass:scan_start', { totalPhases: 8, startedAt: scanState.startedAt });
 
   const results = {
     groupsByDensity:    0,
@@ -983,30 +1084,35 @@ async function runFullScan(options = {}) {
     usersByGame:        0,
     usersByAvatar:      0,
     usersByFollower:    0,
-    startedAt:          new Date(),
+    startedAt:          scanState.startedAt,
     completedAt:        null,
   };
 
-  try {
-    results.groupsByDensity   = await analyzeGroupDensity(groupDensitySample);
-    await sleep(2000);
-    results.groupsByKeyword   = await scanGroupKeywords(groupKeywordSample);
-    await sleep(2000);
-    results.usersByBio        = await scanUserBios(bioScanSample);
-    await sleep(2000);
-    results.usersByConnection = await analyzeUserConnections(connectionSample);
-    await sleep(2000);
-    results.usersByCluster    = await detectFriendClusters(clusterSample);
-    await sleep(2000);
-    results.usersByGame       = await scanGameCreators(gameCreatorSample);
-    await sleep(2000);
-    results.usersByAvatar     = await scanAvatarItems(avatarScanSample);
-    await sleep(2000);
-    results.usersByFollower   = await scanFollowerNetwork(followerScanSample);
+  // Helper: sync results into scanState after each phase
+  const sync = () => { scanState.results = { ...results }; };
 
-    results.completedAt = new Date();
+  try {
+    results.groupsByDensity   = await _phaseRun(1, 'Group Density',     () => analyzeGroupDensity(groupDensitySample));   sync(); await sleep(2000);
+    results.groupsByKeyword   = await _phaseRun(2, 'Group Keywords',    () => scanGroupKeywords(groupKeywordSample));     sync(); await sleep(2000);
+    results.usersByBio        = await _phaseRun(3, 'Bio / Username',    () => scanUserBios(bioScanSample));               sync(); await sleep(2000);
+    results.usersByConnection = await _phaseRun(4, 'Friend Network',    () => analyzeUserConnections(connectionSample));  sync(); await sleep(2000);
+    results.usersByCluster    = await _phaseRun(5, 'Cluster Detection', () => detectFriendClusters(clusterSample));       sync(); await sleep(2000);
+    results.usersByGame       = await _phaseRun(6, 'Game Creators',     () => scanGameCreators(gameCreatorSample));       sync(); await sleep(2000);
+    results.usersByAvatar     = await _phaseRun(7, 'Avatar Items',      () => scanAvatarItems(avatarScanSample));         sync(); await sleep(2000);
+    results.usersByFollower   = await _phaseRun(8, 'Follower Network',  () => scanFollowerNetwork(followerScanSample));   sync();
+
+    results.completedAt    = new Date();
+    scanState.running      = false;
+    scanState.completedAt  = results.completedAt;
+    scanState.phase        = 'Complete';
+    scanState.results      = { ...results };
+    ws.broadcast('sass:scan_complete', { results });
     logger.info('[SASS v2] Full scan complete', results);
   } catch (err) {
+    scanState.running = false;
+    scanState.error   = err.message;
+    scanState.phase   = `Failed in phase ${scanState.phaseNum}`;
+    ws.broadcast('sass:scan_error', { error: err.message, phaseNum: scanState.phaseNum, phase: scanState.phase });
     logger.error(`[SASS v2] Scan failed: ${err.message}`);
     throw err;
   }
@@ -1131,6 +1237,7 @@ async function bulkReject(findingIds, reviewedBy) {
 
 module.exports = {
   runFullScan,
+  getScanState,
   analyzeGroupDensity,
   scanGroupKeywords,
   scanUserBios,

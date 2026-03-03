@@ -441,21 +441,35 @@ router.get('/sass/findings', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// GET /admin/sass/scan/status
+router.get('/sass/scan/status', (req, res) => {
+  res.json(sass.getScanState());
+});
+
 // POST /admin/sass/scan
 // Trigger a SASS scan
 router.post('/sass/scan', async (req, res, next) => {
   try {
     const by = req.apiKey?.name || 'admin';
+
+    const state = sass.getScanState();
+    if (state.running) {
+      return res.status(409).json({
+        error:   'A SASS scan is already running',
+        phase:   state.phase,
+        phaseNum: state.phaseNum,
+      });
+    }
+
     logger.info('[SASS] Manual scan triggered', { by });
 
-    // Run async so we can respond immediately
     sass.runFullScan().catch(err => {
       logger.error('[SASS] Scan failed', { error: err.message });
     });
 
     res.json({
       success: true,
-      message: 'SASS scan started. Check findings when complete.',
+      message: 'SASS scan started. Poll GET /admin/sass/scan/status for live progress.',
     });
   } catch (err) { next(err); }
 });

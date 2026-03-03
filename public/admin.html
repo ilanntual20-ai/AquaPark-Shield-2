@@ -69,6 +69,11 @@
       to   { opacity: 1; transform: scale(1) translateY(0); }
     }
 
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%       { opacity: .4; transform: scale(.7); }
+    }
+
     .login-icon {
       width: 72px; height: 72px;
       margin: 0 auto 24px;
@@ -846,6 +851,31 @@
           </div>
         </div>
 
+        <!-- SASS live scan progress — shown only while a scan is running -->
+        <div id="sass-progress-card" style="display:none;border:1px solid rgba(0,200,150,.25);border-radius:var(--r);padding:18px 20px;background:linear-gradient(135deg,var(--surface) 0%,rgba(0,200,150,.04) 100%)">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+            <div style="display:flex;align-items:center;gap:10px">
+              <span id="sass-prog-pulse" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#00c896;animation:pulse 1.4s ease-in-out infinite"></span>
+              <span style="font-size:13.5px;font-weight:600">Scanning…</span>
+              <span id="sass-prog-phase-label" style="font-size:12px;color:var(--muted)">Initializing</span>
+            </div>
+            <span id="sass-prog-count" style="font-size:12px;color:var(--muted)">Phase 0 / 8</span>
+          </div>
+
+          <!-- Progress bar -->
+          <div style="height:4px;border-radius:2px;background:var(--surface3);overflow:hidden;margin-bottom:16px">
+            <div id="sass-prog-bar" style="height:100%;width:0%;background:#00c896;border-radius:2px;transition:width .4s ease"></div>
+          </div>
+
+          <!-- Completed phases list -->
+          <div id="sass-prog-phases" style="display:flex;flex-direction:column;gap:6px"></div>
+
+          <!-- New findings counter -->
+          <div id="sass-prog-findings" style="margin-top:12px;font-size:12px;color:var(--muted);display:none">
+            <span style="color:#00c896" id="sass-prog-finding-count">0</span> new findings so far
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
             <span>Pending Findings</span>
@@ -1140,6 +1170,165 @@ const TITLES = {
   requests: 'API Requests',
 };
 
+// ─── WebSocket ───────────────────────────────────────────────────────────────
+let _ws              = null;
+let _wsReconnectTimer = null;
+let _sassFindingCount = 0;
+
+function connectWS() {
+  if (_ws && _ws.readyState <= 1) return; // already open/connecting
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  _ws = new WebSocket(`${proto}://${location.host}/ws`);
+
+  _ws.onopen = () => {
+    _ws.send(JSON.stringify({ type: 'auth', key: ADMIN_KEY }));
+  };
+
+  _ws.onmessage = (e) => {
+    try { handleWsEvent(JSON.parse(e.data)); } catch { /* ignore */ }
+  };
+
+  _ws.onclose = () => {
+    _ws = null;
+    if (ADMIN_KEY) {
+      clearTimeout(_wsReconnectTimer);
+      _wsReconnectTimer = setTimeout(connectWS, 5000);
+    }
+  };
+
+  _ws.onerror = () => _ws?.close();
+}
+
+function disconnectWS() {
+  clearTimeout(_wsReconnectTimer);
+  _ws?.close();
+  _ws = null;
+}
+
+function handleWsEvent({ type, data }) {
+  switch (type) {
+    case 'auth:ok':
+      console.debug('[WS] Authenticated');
+      break;
+
+    // ── SASS scan events ──────────────────────────────────────────────────
+    case 'sass:scan_start':
+      _sassFindingCount = 0;
+      document.getElementById('sass-progress-card').style.display = 'block';
+      document.getElementById('sass-prog-bar').style.width = '0%';
+      document.getElementById('sass-prog-phases').innerHTML = '';
+      document.getElementById('sass-prog-findings').style.display = 'none';
+      document.getElementById('sass-prog-count').textContent = 'Phase 0 / 8';
+      document.getElementById('sass-prog-phase-label').textContent = 'Starting…';
+      break;
+
+    case 'sass:phase_start': {
+      const pct = Math.round(((data.phaseNum - 1) / data.totalPhases) * 100);
+      document.getElementById('sass-prog-bar').style.width = pct + '%';
+      document.getElementById('sass-prog-count').textContent = `Phase ${data.phaseNum} / ${data.totalPhases}`;
+      document.getElementById('sass-prog-phase-label').textContent = data.phase;
+      break;
+    }
+
+    case 'sass:phase_done': {
+      const pct = Math.round((data.phaseNum / 8) * 100);
+      document.getElementById('sass-prog-bar').style.width = pct + '%';
+      const secs = (data.durationMs / 1000).toFixed(0);
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px';
+      row.innerHTML = `<span style="color:#00c896">✓</span>
+        <span style="color:var(--text-2);min-width:140px">${esc(data.phase)}</span>
+        <span style="color:var(--muted)">→</span>
+        <span style="color:var(--accent);font-weight:600">${data.result}</span>
+        <span style="color:var(--muted)">found</span>
+        <span style="color:var(--muted);margin-left:auto">${secs}s</span>`;
+      document.getElementById('sass-prog-phases').appendChild(row);
+      break;
+    }
+
+    case 'sass:finding': {
+      _sassFindingCount++;
+      document.getElementById('sass-prog-finding-count').textContent = _sassFindingCount;
+      document.getElementById('sass-prog-findings').style.display = 'block';
+      // Toast only if SASS tab is not the active one
+      const sassTabActive = document.getElementById('tab-sass').classList.contains('active');
+      if (!sassTabActive) {
+        toast(`SASS: New finding — ${esc(data.targetName)} (${data.confidence}%)`, 'info');
+      }
+      // Update nav badge
+      const badge = document.getElementById('nav-sass-count');
+      const cur   = parseInt(badge.textContent) || 0;
+      badge.textContent = cur + 1;
+      badge.style.display = 'inline';
+      break;
+    }
+
+    case 'sass:scan_complete': {
+      document.getElementById('sass-prog-bar').style.width = '100%';
+      document.getElementById('sass-prog-phase-label').textContent = 'Complete';
+      document.getElementById('sass-prog-pulse').style.background = '#22c55e';
+      document.getElementById('sass-prog-pulse').style.animation = 'none';
+      const btn = document.getElementById('sass-scan-btn');
+      btn.disabled = false;
+      btn.textContent = 'Run Scan';
+      const total = Object.values(data.results).filter(v => typeof v === 'number').reduce((a, b) => a + b, 0);
+      toast(`SASS scan complete — ${total} findings total`, 'success');
+      loadSassStats();
+      loadSassFindings();
+      // Reload overview scans if visible
+      if (document.getElementById('tab-overview').classList.contains('active')) loadScans();
+      break;
+    }
+
+    case 'sass:scan_error': {
+      document.getElementById('sass-prog-phase-label').textContent = `Failed: ${data.error}`;
+      document.getElementById('sass-prog-pulse').style.background = 'var(--red)';
+      document.getElementById('sass-prog-pulse').style.animation = 'none';
+      const btn = document.getElementById('sass-scan-btn');
+      btn.disabled = false;
+      btn.textContent = 'Run Scan';
+      toast(`SASS scan failed: ${esc(data.error)}`, 'error');
+      break;
+    }
+
+    // ── Group scan events ─────────────────────────────────────────────────
+    case 'scan:start':
+      toast(`Scan started: "${esc(data.groupName)}"`, 'info');
+      if (document.getElementById('tab-overview').classList.contains('active')) loadScans();
+      if (document.getElementById('tab-scan').classList.contains('active'))     loadScanLogs(1);
+      break;
+
+    case 'scan:progress':
+      // Update the member count in any visible scan row for this scanId
+      _updateScanRow(data.scanId, `${data.count.toLocaleString()} fetched…`, 'running');
+      break;
+
+    case 'scan:complete':
+      toast(`Scan done: "${esc(data.groupName)}" — ${data.total.toLocaleString()} members flagged`, 'success');
+      loadStats();
+      if (document.getElementById('tab-overview').classList.contains('active')) loadScans();
+      if (document.getElementById('tab-scan').classList.contains('active'))     { loadGroups(); loadScanLogs(1); }
+      break;
+
+    case 'scan:error':
+      toast(`Scan failed: ${esc(data.error)}`, 'error');
+      if (document.getElementById('tab-overview').classList.contains('active')) loadScans();
+      if (document.getElementById('tab-scan').classList.contains('active'))     loadScanLogs(1);
+      break;
+  }
+}
+
+function _updateScanRow(scanId, text, status) {
+  // Try to update any rendered scan log row that matches this scanId
+  const rows = document.querySelectorAll('[data-scan-id]');
+  for (const row of rows) {
+    if (row.dataset.scanId === String(scanId)) {
+      const cell = row.querySelector('.scan-live-count');
+      if (cell) cell.textContent = text;
+    }
+  }
+}
+
 // ─── API wrapper ─────────────────────────────────────────────────────────────
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -1195,10 +1384,12 @@ async function connect() {
     key.slice(0, 10) + '…' + key.slice(-4);
   btn.disabled = false;
   btn.textContent = 'Continue';
+  connectWS();
   loadTab('overview');
 }
 
 function logout() {
+  disconnectWS();
   localStorage.removeItem('ts_key');
   ADMIN_KEY = '';
   document.getElementById('key-input').value = '';
@@ -1774,9 +1965,9 @@ async function runSassScan() {
 
   try {
     await api('/admin/sass/scan', { method: 'POST' });
-    toast('SASS scan started. This may take a few minutes. Refresh to see results.', 'success');
-  } catch (e) { toast(e.message, 'error'); }
-  finally {
+    // Button stays disabled — WS sass:scan_complete / sass:scan_error re-enables it
+  } catch (e) {
+    toast(e.message, 'error');
     btn.disabled = false;
     btn.textContent = 'Run Scan';
   }

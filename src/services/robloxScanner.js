@@ -3,6 +3,7 @@
 const axios  = require('axios');
 const db     = require('../database');
 const logger = require('../utils/logger');
+const ws     = require('../ws');
 
 const ROBLOX_GROUPS_API = 'https://groups.roblox.com';
 const PAGE_SIZE         = 100;
@@ -102,9 +103,11 @@ async function scanGroup(groupId, flaggedBy = 'system', scanReason = '', cookie 
     }
 
     await db.run('UPDATE scan_logs SET target_name = $1 WHERE id = $2', [groupName, scanId]);
+    ws.broadcast('scan:start', { scanId, groupId: String(groupId), groupName });
 
     const members = await fetchAllGroupMembers(groupId, (n) => {
       logger.debug(`[RobloxScanner] ${n} members fetched so far (group ${groupId})`);
+      ws.broadcast('scan:progress', { scanId, groupId: String(groupId), groupName, count: n });
     }, cookie);
 
     logger.info(`[RobloxScanner] ${members.length} members fetched — writing to DB`);
@@ -149,6 +152,7 @@ async function scanGroup(groupId, flaggedBy = 'system', scanReason = '', cookie 
       WHERE id = $3
     `, [members.length, groupName, scanId]);
 
+    ws.broadcast('scan:complete', { scanId, groupId: String(groupId), groupName, total: members.length });
     logger.info(`[RobloxScanner] Scan complete — "${groupName}": ${members.length} players flagged`);
     return { scanId, groupName, totalFlagged: members.length };
 
@@ -159,6 +163,7 @@ async function scanGroup(groupId, flaggedBy = 'system', scanReason = '', cookie 
       WHERE id = $2
     `, [err.message, scanId]);
 
+    ws.broadcast('scan:error', { scanId, groupId: String(groupId), error: err.message });
     logger.error(`[RobloxScanner] Scan failed for group ${groupId}`, { error: err.message });
     throw err;
   }

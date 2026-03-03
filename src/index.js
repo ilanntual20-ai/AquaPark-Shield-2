@@ -2,11 +2,13 @@
 
 require('dotenv').config();
 
+const http    = require('http');
 const path    = require('path');
 const express = require('express');
 
 const logger = require('./utils/logger');
 const db     = require('./database');
+const ws     = require('./ws');
 const { startScheduler } = require('./services/scheduler');
 const { startBot } = require('./services/discordBot');
 
@@ -16,8 +18,9 @@ const scanRouter     = require('./routes/scan');
 const lookupRouter   = require('./routes/lookup');
 const requestsRouter = require('./routes/requests');
 
-const app  = express();
-const PORT = parseInt(process.env.PORT) || 3000;
+const app    = express();
+const server = http.createServer(app);
+const PORT   = parseInt(process.env.PORT) || 3000;
 
 // ─── Static dashboard (served before any API routes) ─────────────────────────
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -85,7 +88,9 @@ async function start() {
     logger.warn('ADMIN_KEY is not set or is the default — please update before going live!');
   }
 
-  app.listen(PORT, () => {
+  ws.init(server);
+
+  server.listen(PORT, () => {
     logger.info(`Technified Shield listening on port ${PORT}`);
 
     startScheduler();
