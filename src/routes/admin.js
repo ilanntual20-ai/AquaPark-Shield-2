@@ -733,7 +733,8 @@ router.get('/export', async (req, res, next) => {
       const [key, sql] = sections[i];
       const rows  = await db.getAll(sql);
       const comma = i < sections.length - 1 ? ',' : '';
-      res.write(`  ${JSON.stringify(key)}: ${JSON.stringify(rows)}${comma}\n`);
+      const pretty = JSON.stringify(rows, null, 2).replace(/\n/g, '\n  ');
+      res.write(`  ${JSON.stringify(key)}: ${pretty}${comma}\n`);
     }
 
     res.write('}');
