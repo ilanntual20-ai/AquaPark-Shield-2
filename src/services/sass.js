@@ -330,6 +330,11 @@ async function _phaseRun(num, name, fn) {
   return result;
 }
 
+/** Broadcast a granular activity log entry to all connected admins. */
+function _activity(message, level = 'info') {
+  ws.broadcast('sass:activity', { message, level });
+}
+
 // ─── Phase 1: Group Density Analysis ─────────────────────────────────────────
 /**
  * Find suspicious groups using CORRECT density math.
@@ -355,11 +360,14 @@ async function analyzeGroupDensity(sampleSize = 250) {
     return 0;
   }
 
+  _activity(`Sampling ${flaggedUsers.length} flagged users — collecting group memberships…`, 'info');
+
   // Build frequency map: how many of our sampled flagged users are in each group
   const groupFreq = new Map(); // groupId → { name, memberCount, hitCount, foundVia[] }
 
   for (const user of flaggedUsers) {
     await sleep(350);
+    _activity(`[@${user.roblox_username || user.roblox_id}] Fetching groups…`, 'check');
     const groups = await fetchUserGroups(user.roblox_id);
 
     for (const gd of groups) {
@@ -385,6 +393,7 @@ async function analyzeGroupDensity(sampleSize = 250) {
   }
 
   logger.info(`[SASS] Phase 1: ${groupFreq.size} unique groups found across sample`);
+  _activity(`${groupFreq.size} unique groups collected — starting density analysis…`, 'info');
 
   let savedCount = 0;
 
@@ -393,7 +402,10 @@ async function analyzeGroupDensity(sampleSize = 250) {
     if (data.hitCount < 3) continue;
 
     // Skip groups larger than 100k — too much noise, low reliability
-    if (data.memberCount > 100_000) continue;
+    if (data.memberCount > 100_000) {
+      _activity(`Skip "${data.name}" — too large (${(data.memberCount || 0).toLocaleString()} members)`, 'skip');
+      continue;
+    }
 
     // Skip already known groups
     if (await isGroupWatched(groupId)) continue;
@@ -427,6 +439,7 @@ async function analyzeGroupDensity(sampleSize = 250) {
     const reasons  = [];
 
     const densityPct = Math.round(density * 100);
+    _activity(`"${data.name}" — ${densityPct}% density (${dbFlaggedCount}/${memberIds.length} flagged)`, densityPct >= 15 ? 'check' : 'skip');
     if (density >= 0.30) {
       confidence += SIGNALS.GROUP_DENSITY_HIGH;
       reasons.push(`${densityPct}% density (high)`);
@@ -473,6 +486,7 @@ async function analyzeGroupDensity(sampleSize = 250) {
     if (saved) {
       savedCount++;
       logger.info(`[SASS] Group found: "${data.name}" (${densityPct}% density, confidence=${Math.min(100, confidence)})`);
+      _activity(`★ "${data.name}" saved — ${densityPct}% density, ${Math.min(100, confidence)}% confidence`, 'hit');
     }
   }
 
@@ -497,6 +511,7 @@ async function scanGroupKeywords(sampleSize = 150) {
 
   for (const user of flaggedUsers) {
     await sleep(350);
+    _activity(`[@${user.roblox_username || user.roblox_id}] Checking groups for keywords…`, 'check');
     const groups = await fetchUserGroups(user.roblox_id);
 
     for (const gd of groups) {
@@ -550,6 +565,7 @@ async function scanGroupKeywords(sampleSize = 150) {
       if (saved) {
         savedCount++;
         logger.info(`[SASS] Keyword group found: "${g.name}" (${allHardKw.join(', ')})`);
+        _activity(`★ "${g.name || gid}" — keywords: ${allHardKw.slice(0, 4).join(', ')}`, 'hit');
       }
     }
   }
@@ -579,6 +595,7 @@ async function scanUserBios(sampleSize = 75) {
 
   for (const user of flaggedUsers) {
     await sleep(400);
+    _activity(`[@${user.roblox_username || user.roblox_id}] Fetching friends for bio scan…`, 'check');
     const friends = await fetchUserFriends(user.roblox_id);
 
     for (const friend of friends.slice(0, 50)) {
@@ -590,6 +607,7 @@ async function scanUserBios(sampleSize = 75) {
 
       // Check username first — no API call needed
       const usernameKw = scanKeywords(friend.name);
+      _activity(`Checking bio: @${friend.name}`, 'check');
 
       await sleep(300);
       const profile = await fetchUserProfile(friend.id);
@@ -651,6 +669,7 @@ async function scanUserBios(sampleSize = 75) {
       if (saved) {
         savedCount++;
         logger.info(`[SASS] Bio user found: ${friend.name} (confidence=${Math.min(100, confidence)})`);
+        _activity(`★ @${friend.name} — ${reasons.join(' | ')} (${Math.min(100, confidence)}%)`, 'hit');
       }
     }
   }
@@ -675,6 +694,7 @@ async function analyzeUserConnections(sampleSize = 150) {
 
   for (const user of flaggedUsers) {
     await sleep(400);
+    _activity(`[@${user.roblox_username || user.roblox_id}] Mapping friend connections…`, 'check');
     const friends = await fetchUserFriends(user.roblox_id);
 
     for (const friend of friends) {
@@ -707,7 +727,10 @@ async function analyzeUserConnections(sampleSize = 150) {
     const saved = await saveFinding('user', userId, data.name, reason, confidence, {
       flaggedConnectionCount: data.count,
     });
-    if (saved) savedCount++;
+    if (saved) {
+      savedCount++;
+      _activity(`★ @${data.name} — ${data.count} flagged connections (${Math.min(100, confidence)}%)`, 'hit');
+    }
   }
 
   logger.info(`[SASS] Phase 4 complete: ${savedCount} highly-connected suspicious users`);
@@ -743,6 +766,7 @@ async function detectFriendClusters(sampleSize = 150) {
 
   for (const user of flaggedUsers) {
     await sleep(400);
+    _activity(`[@${user.roblox_username || user.roblox_id}] Building cluster map…`, 'check');
     const friends = await fetchUserFriends(user.roblox_id);
 
     for (const friend of friends) {
@@ -776,6 +800,7 @@ async function detectFriendClusters(sampleSize = 150) {
   const qualifiedIds = new Set(qualified.map(([id]) => id));
 
   logger.info(`[SASS] Phase 5: ${qualified.length} candidates — checking peer overlaps`);
+  _activity(`${qualified.length} candidates with ≥3 flagged connections — checking peer overlaps…`, 'info');
 
   let savedCount = 0;
 
@@ -784,6 +809,7 @@ async function detectFriendClusters(sampleSize = 150) {
     if (await findingExists('user', userId)) continue;
 
     await sleep(400);
+    _activity(`Checking cluster peers for @${data.name} (${data.flaggedFriendIds.size} flagged friends)…`, 'check');
     const friends = await fetchUserFriends(userId);
 
     // Peers = friends who are also in our qualified candidate set
@@ -834,6 +860,7 @@ async function detectFriendClusters(sampleSize = 150) {
     if (saved) {
       savedCount++;
       logger.info(`[SASS] Cluster member: ${data.name} (${flaggedCount} flagged friends, ${peerCount} suspect peers)`);
+      _activity(`★ @${data.name} — ${flaggedCount} flagged friends + ${peerCount} cluster peers`, 'hit');
     }
   }
 
@@ -862,6 +889,7 @@ async function scanGameCreators(sampleSize = 75) {
 
   for (const user of flaggedUsers) {
     await sleep(400);
+    _activity(`[@${user.roblox_username || user.roblox_id}] Fetching friends for game scan…`, 'check');
     const friends = await fetchUserFriends(user.roblox_id);
 
     for (const friend of friends.slice(0, 50)) {
@@ -872,6 +900,7 @@ async function scanGameCreators(sampleSize = 75) {
       if (await findingExists('user', friend.id)) continue;
 
       await sleep(350);
+      _activity(`Checking games by @${friend.name}…`, 'check');
       const games = await fetchUserGames(friend.id);
       if (games.length === 0) continue;
 
@@ -900,6 +929,7 @@ async function scanGameCreators(sampleSize = 75) {
       if (saved) {
         savedCount++;
         logger.info(`[SASS] Game creator found: ${friend.name} (${hitGames.length} NSFW games, confidence=${Math.min(100, confidence)})`);
+        _activity(`★ @${friend.name} — created ${hitGames.length} NSFW game(s): ${hitGames.map(g => `"${g.name}"`).join(', ')}`, 'hit');
       }
     }
   }
@@ -928,6 +958,7 @@ async function scanAvatarItems(sampleSize = 75) {
 
   for (const user of flaggedUsers) {
     await sleep(400);
+    _activity(`[@${user.roblox_username || user.roblox_id}] Fetching friends for avatar scan…`, 'check');
     const friends = await fetchUserFriends(user.roblox_id);
 
     for (const friend of friends.slice(0, 50)) {
@@ -938,6 +969,7 @@ async function scanAvatarItems(sampleSize = 75) {
       if (await findingExists('user', friend.id)) continue;
 
       await sleep(350);
+      _activity(`Checking avatar of @${friend.name}…`, 'check');
       const avatarData = await fetchUserAvatar(friend.id);
       if (!avatarData) continue;
 
@@ -979,6 +1011,7 @@ async function scanAvatarItems(sampleSize = 75) {
       if (saved) {
         savedCount++;
         logger.info(`[SASS] Avatar user found: ${friend.name} (confidence=${Math.min(100, confidence)})`);
+        _activity(`★ @${friend.name} — suspicious avatar items: ${hitItems.map(h => `"${h.name}"`).join(', ')}`, 'hit');
       }
     }
   }
@@ -1010,6 +1043,7 @@ async function scanFollowerNetwork(sampleSize = 100) {
 
   for (const user of flaggedUsers) {
     await sleep(400);
+    _activity(`[@${user.roblox_username || user.roblox_id}] Fetching followers…`, 'check');
     const followers = await fetchUserFollowers(user.roblox_id);
 
     for (const follower of followers) {
@@ -1024,6 +1058,7 @@ async function scanFollowerNetwork(sampleSize = 100) {
     }
   }
 
+  _activity(`${followsMap.size} unique followers tracked — filtering by threshold…`, 'info');
   let savedCount = 0;
 
   for (const [userId, data] of followsMap) {
@@ -1047,6 +1082,7 @@ async function scanFollowerNetwork(sampleSize = 100) {
     if (saved) {
       savedCount++;
       logger.info(`[SASS] Follower network user: ${data.name} (follows ${data.count} flagged accounts)`);
+      _activity(`★ @${data.name} — follows ${data.count} flagged accounts`, 'hit');
     }
   }
 
@@ -1084,6 +1120,7 @@ async function runFullScan(options = {}) {
 
   logger.info('[SASS v2] Starting full scan');
   ws.broadcast('sass:scan_start', { totalPhases: 8, startedAt: scanState.startedAt });
+  _activity('Full SASS scan started — 8 phases', 'info');
 
   const results = {
     groupsByDensity:    0,

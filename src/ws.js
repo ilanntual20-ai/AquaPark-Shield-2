@@ -16,6 +16,7 @@
  *   sass:phase_start     – phase started               { phaseNum, phase, totalPhases }
  *   sass:phase_done      – phase finished              { phaseNum, phase, result, durationMs }
  *   sass:finding         – new finding saved           { type, targetId, targetName, confidence }
+ *   sass:activity        – granular step log           { message, level }
  *   sass:scan_complete   – full scan finished          { results }
  *   sass:scan_error      – scan failed                 { error, phaseNum, phase }
  *   findings:status_change – single finding reviewed  { id, status }
@@ -45,6 +46,7 @@ const liveState = {
     totalPhases:    8,
     phasesComplete: [],
     findingCount:   0,
+    activityLog:    [],   // last 200 entries — replayed for late-joining clients
     error:          null,
   },
   scans: {},  // scanId → { scanId, groupId, groupName, count }
@@ -56,9 +58,15 @@ function _updateLiveState(type, data) {
       liveState.sass = {
         running: true, startedAt: data.startedAt || new Date().toISOString(),
         phaseNum: 0, phase: 'Starting…', totalPhases: data.totalPhases || 8,
-        phasesComplete: [], findingCount: 0, error: null,
+        phasesComplete: [], findingCount: 0, activityLog: [], error: null,
       };
       break;
+    case 'sass:activity': {
+      const entry = { message: data.message, level: data.level || 'info', ts: Date.now() };
+      liveState.sass.activityLog.push(entry);
+      if (liveState.sass.activityLog.length > 200) liveState.sass.activityLog.shift();
+      break;
+    }
     case 'sass:phase_start':
       liveState.sass.phaseNum = data.phaseNum;
       liveState.sass.phase    = data.phase;
@@ -137,7 +145,7 @@ function init(server) {
             _send(socket, 'auth:ok');
             _send(socket, 'state:sync', {
               serverStartedAt,
-              sass:  { ...liveState.sass, phasesComplete: [...liveState.sass.phasesComplete] },
+              sass:  { ...liveState.sass, phasesComplete: [...liveState.sass.phasesComplete], activityLog: [...liveState.sass.activityLog] },
               scans: Object.values(liveState.scans),
             });
             logger.debug(`[WS] Admin connected (${admins.size} total)`);
