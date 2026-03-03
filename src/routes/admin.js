@@ -517,6 +517,15 @@ router.post('/sass/findings/bulk-approve', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// POST /admin/sass/cleanup
+// Delete pending findings below quality thresholds (confidence <30, groups >100k members)
+router.post('/sass/cleanup', async (req, res, next) => {
+  try {
+    const result = await sass.cleanupFindings();
+    res.json({ success: true, ...result });
+  } catch (err) { next(err); }
+});
+
 // POST /admin/sass/findings/bulk-reject
 router.post('/sass/findings/bulk-reject', async (req, res, next) => {
   try {

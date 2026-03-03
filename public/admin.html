@@ -830,7 +830,10 @@
             <span style="display:flex;align-items:center;gap:8px">
               <span style="color:#00c896">◎</span> Shield Automatic Search System
             </span>
-            <button class="btn btn-primary" id="sass-scan-btn" onclick="runSassScan()">Run Scan</button>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-ghost btn-sm" id="sass-cleanup-btn" onclick="runSassCleanup()" title="Remove pending findings below 30% confidence or groups with >100k members">Cleanup</button>
+              <button class="btn btn-primary" id="sass-scan-btn" onclick="runSassScan()">Run Scan</button>
+            </div>
           </div>
           <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px">
             SASS automatically analyzes flagged players' networks to discover new suspicious users and groups.
@@ -2042,6 +2045,19 @@ async function loadSassFindings() {
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="7" class="empty">${esc(e.message)}</td></tr>`;
   }
+}
+
+async function runSassCleanup() {
+  const btn = document.getElementById('sass-cleanup-btn');
+  btn.disabled = true;
+  btn.textContent = 'Cleaning…';
+  try {
+    const d = await api('/admin/sass/cleanup', { method: 'POST' });
+    toast(`Cleanup: ${d.total} findings removed (${d.lowConfidence} low-confidence, ${d.oversizedGroup} big groups)`, 'success');
+    loadSassStats();
+    loadSassFindings();
+  } catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; btn.textContent = 'Cleanup'; }
 }
 
 async function runSassScan() {

@@ -199,6 +199,10 @@ async function findingExists(type, targetId) {
 }
 
 async function saveFinding(type, targetId, targetName, reason, confidence, sourceInfo) {
+  // Global filters: skip low-confidence and oversized groups
+  if (Math.min(100, Math.round(confidence)) < 30) return false;
+  if (type === 'group' && (sourceInfo?.totalMembers || 0) > 100_000) return false;
+
   try {
     await db.run(
       `INSERT INTO sass_findings (type, target_id, target_name, reason, confidence, source_info)
@@ -388,6 +392,9 @@ async function analyzeGroupDensity(sampleSize = 250) {
     // Pre-filter: must appear at least 3 times in our sample
     if (data.hitCount < 3) continue;
 
+    // Skip groups larger than 100k — too much noise, low reliability
+    if (data.memberCount > 100_000) continue;
+
     // Skip already known groups
     if (await isGroupWatched(groupId)) continue;
     if (await findingExists('group', groupId)) continue;
@@ -499,6 +506,9 @@ async function scanGroupKeywords(sampleSize = 150) {
       const gid = String(g.id);
       if (checkedGroups.has(gid)) continue;
       checkedGroups.add(gid);
+
+      // Skip groups larger than 100k
+      if ((g.memberCount || 0) > 100_000) continue;
 
       if (await isGroupWatched(gid)) continue;
       if (await findingExists('group', gid)) continue;
@@ -1101,7 +1111,10 @@ async function runFullScan(options = {}) {
     results.usersByAvatar     = await _phaseRun(7, 'Avatar Items',      () => scanAvatarItems(avatarScanSample));         sync(); await sleep(2000);
     results.usersByFollower   = await _phaseRun(8, 'Follower Network',  () => scanFollowerNetwork(followerScanSample));   sync();
 
+    const cleanup = await cleanupFindings();
+
     results.completedAt    = new Date();
+    results.cleaned        = cleanup.total;
     scanState.running      = false;
     scanState.completedAt  = results.completedAt;
     scanState.phase        = 'Complete';
@@ -1121,6 +1134,34 @@ async function runFullScan(options = {}) {
 }
 
 // ─── Finding Management ───────────────────────────────────────────────────────
+
+/**
+ * Remove pending findings that fail quality thresholds:
+ *   1. Confidence < 30
+ *   2. Group with more than 100k members
+ *
+ * Only touches 'pending' rows — approved/rejected have already been reviewed.
+ */
+async function cleanupFindings() {
+  const [lowConf, bigGroup] = await Promise.all([
+    db.run(
+      `DELETE FROM sass_findings
+       WHERE status = 'pending' AND confidence < 30`
+    ),
+    db.run(
+      `DELETE FROM sass_findings
+       WHERE type = 'group'
+         AND status = 'pending'
+         AND (source_info->>'totalMembers')::numeric > 100000`
+    ),
+  ]);
+
+  const removed = (lowConf.rowCount || 0) + (bigGroup.rowCount || 0);
+  if (removed > 0) {
+    logger.info(`[SASS] Cleanup: removed ${lowConf.rowCount} low-confidence + ${bigGroup.rowCount} oversized-group findings`);
+  }
+  return { lowConfidence: lowConf.rowCount || 0, oversizedGroup: bigGroup.rowCount || 0, total: removed };
+}
 
 async function getFindings(status = 'pending', limit = 50) {
   return db.getAll(
@@ -1238,6 +1279,7 @@ async function bulkReject(findingIds, reviewedBy) {
 module.exports = {
   runFullScan,
   getScanState,
+  cleanupFindings,
   analyzeGroupDensity,
   scanGroupKeywords,
   scanUserBios,
