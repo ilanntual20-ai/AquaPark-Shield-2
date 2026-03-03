@@ -109,6 +109,10 @@ async function scanGroup(groupId, flaggedBy = 'system', scanReason = '', cookie 
 
     logger.info(`[RobloxScanner] ${members.length} members fetched — writing to DB`);
 
+    // Sort by userId before the transaction so all concurrent scans acquire
+    // row locks in the same order — prevents deadlocks when two scans run in parallel.
+    members.sort((a, b) => (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
+
     // Bulk upsert inside a transaction
     await db.transaction(async (client) => {
       const playerReason = scanReason
