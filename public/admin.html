@@ -1205,10 +1205,85 @@ function disconnectWS() {
   _ws = null;
 }
 
+// Restore full UI state when connecting/reconnecting (new device, page reload mid-scan)
+function _restoreState({ sass, scans }) {
+  // ── SASS ──
+  if (sass && sass.running) {
+    _sassFindingCount = sass.findingCount || 0;
+
+    // Show progress card
+    const card = document.getElementById('sass-progress-card');
+    card.style.display = 'block';
+
+    // Reset pulse to green/active
+    const pulse = document.getElementById('sass-prog-pulse');
+    pulse.style.background  = '#00c896';
+    pulse.style.animation   = 'pulse 1.4s ease-in-out infinite';
+
+    // Progress bar
+    const pct = Math.round(((sass.phaseNum - 1) / sass.totalPhases) * 100);
+    document.getElementById('sass-prog-bar').style.width = Math.max(0, pct) + '%';
+
+    // Phase label + counter
+    document.getElementById('sass-prog-phase-label').textContent = sass.phase || '…';
+    document.getElementById('sass-prog-count').textContent = `Phase ${sass.phaseNum} / ${sass.totalPhases}`;
+
+    // Replay completed phases
+    const list = document.getElementById('sass-prog-phases');
+    list.innerHTML = '';
+    for (const p of (sass.phasesComplete || [])) {
+      const secs = ((p.durationMs || 0) / 1000).toFixed(0);
+      const row  = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px';
+      row.innerHTML = `<span style="color:#00c896">✓</span>
+        <span style="color:var(--text-2);min-width:140px">${esc(p.phase)}</span>
+        <span style="color:var(--muted)">→</span>
+        <span style="color:var(--accent);font-weight:600">${p.result}</span>
+        <span style="color:var(--muted)">found</span>
+        <span style="color:var(--muted);margin-left:auto">${secs}s</span>`;
+      list.appendChild(row);
+    }
+
+    // Add a spinner row for the current phase
+    const activeRow = document.createElement('div');
+    activeRow.id = 'sass-prog-active-row';
+    activeRow.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px;margin-top:2px';
+    activeRow.innerHTML = `<span style="color:#00c896;animation:pulse 1.4s ease-in-out infinite;display:inline-block">⟳</span>
+      <span style="color:var(--text)">${esc(sass.phase)}</span>
+      <span style="color:var(--muted)">running…</span>`;
+    list.appendChild(activeRow);
+
+    // Finding counter
+    if (_sassFindingCount > 0) {
+      document.getElementById('sass-prog-finding-count').textContent = _sassFindingCount;
+      document.getElementById('sass-prog-findings').style.display = 'block';
+    }
+
+    // Disable scan button
+    const btn = document.getElementById('sass-scan-btn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Scanning…'; }
+  }
+
+  // ── Active group scans ──
+  if (scans && scans.length > 0) {
+    for (const scan of scans) {
+      toast(`Scan running: "${esc(scan.groupName)}" — ${scan.count.toLocaleString()} members so far`, 'info');
+    }
+    // Reload scan tables to show running rows
+    if (document.getElementById('tab-overview').classList.contains('active')) loadScans();
+    if (document.getElementById('tab-scan').classList.contains('active'))     loadScanLogs(1);
+  }
+}
+
 function handleWsEvent({ type, data }) {
   switch (type) {
     case 'auth:ok':
       console.debug('[WS] Authenticated');
+      break;
+
+    // ── State sync (new device / reconnect) ───────────────────────────────
+    case 'state:sync':
+      _restoreState(data);
       break;
 
     // ── SASS scan events ──────────────────────────────────────────────────
@@ -1227,12 +1302,23 @@ function handleWsEvent({ type, data }) {
       document.getElementById('sass-prog-bar').style.width = pct + '%';
       document.getElementById('sass-prog-count').textContent = `Phase ${data.phaseNum} / ${data.totalPhases}`;
       document.getElementById('sass-prog-phase-label').textContent = data.phase;
+      // Add/replace the active spinner row
+      document.getElementById('sass-prog-active-row')?.remove();
+      const activeRow = document.createElement('div');
+      activeRow.id = 'sass-prog-active-row';
+      activeRow.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px;margin-top:2px';
+      activeRow.innerHTML = `<span style="color:#00c896;animation:pulse 1.4s ease-in-out infinite;display:inline-block">⟳</span>
+        <span style="color:var(--text)">${esc(data.phase)}</span>
+        <span style="color:var(--muted)">running…</span>`;
+      document.getElementById('sass-prog-phases').appendChild(activeRow);
       break;
     }
 
     case 'sass:phase_done': {
       const pct = Math.round((data.phaseNum / 8) * 100);
       document.getElementById('sass-prog-bar').style.width = pct + '%';
+      // Remove active spinner row if present
+      document.getElementById('sass-prog-active-row')?.remove();
       const secs = (data.durationMs / 1000).toFixed(0);
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px';
