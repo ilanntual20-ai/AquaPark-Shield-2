@@ -9,6 +9,7 @@ const express = require('express');
 const logger = require('./utils/logger');
 const db     = require('./database');
 const ws     = require('./ws');
+const sass   = require('./services/sass');
 const { startScheduler } = require('./services/scheduler');
 const { startBot } = require('./services/discordBot');
 
@@ -95,6 +96,21 @@ async function start() {
 
     startScheduler();
     startBot();
+
+    // Auto-resume any SASS scan that was paused by the previous deployment
+    setTimeout(async () => {
+      try {
+        const paused = await sass.checkPausedScan();
+        if (paused && !sass.getScanState().running) {
+          logger.info(`[SASS] Found paused scan — auto-resuming from phase ${paused.pausedAtPhase}`);
+          sass.runFullScan({}, paused).catch(err =>
+            logger.error(`[SASS] Auto-resume failed: ${err.message}`)
+          );
+        }
+      } catch (err) {
+        logger.error(`[SASS] Failed to check for paused scan: ${err.message}`);
+      }
+    }, 5_000);
   });
 }
 
@@ -104,10 +120,12 @@ start().catch((err) => {
 });
 
 // ─── Graceful shutdown (Railway / Docker SIGTERM) ─────────────────────────────
-process.on('SIGTERM', () => {
+process.on('SIGTERM', async () => {
   logger.info('[Server] SIGTERM received — broadcasting shutdown to admin clients');
+  // Pause any running SASS scan so it can resume after the deployment
+  await sass.pauseScan();
   ws.broadcastShutdown();
-  // Give clients 1s to receive the message before the process dies
+  // Give clients 1s to receive the messages before the process dies
   setTimeout(() => process.exit(0), 1_000);
 });
 

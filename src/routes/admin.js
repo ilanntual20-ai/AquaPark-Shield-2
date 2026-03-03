@@ -702,4 +702,44 @@ router.delete('/requests/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// ─── Database Export ──────────────────────────────────────────────────────────
+// GET /admin/export
+// Streams the entire database as a single JSON file download.
+// Each table is written sequentially to avoid loading all 180k+ rows at once.
+router.get('/export', async (req, res, next) => {
+  try {
+    const date     = new Date().toISOString().slice(0, 10);
+    const filename = `shield-export-${date}.json`;
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+
+    const sections = [
+      // key displayed in JSON           SQL to run
+      ['flaggedPlayers',  'SELECT roblox_id, roblox_username, reason, flagged_by, source, flagged_at FROM flagged_players ORDER BY flagged_at DESC'],
+      ['discordFlagged',  'SELECT * FROM discord_flagged ORDER BY flagged_at DESC'],
+      ['watchedGroups',   'SELECT * FROM watched_groups ORDER BY added_at DESC'],
+      ['watchedServers',  'SELECT * FROM watched_servers'],
+      ['sassFindings',    'SELECT * FROM sass_findings ORDER BY found_at DESC'],
+      ['scanLogs',        'SELECT * FROM scan_logs ORDER BY started_at DESC LIMIT 2000'],
+      ['apiKeys',         'SELECT id, name, is_admin, is_active, created_at FROM api_keys ORDER BY created_at DESC'],
+    ];
+
+    res.write('{\n');
+    res.write(`  "exportedAt": ${JSON.stringify(new Date().toISOString())},\n`);
+    res.write(`  "version": "1.0",\n`);
+
+    for (let i = 0; i < sections.length; i++) {
+      const [key, sql] = sections[i];
+      const rows  = await db.getAll(sql);
+      const comma = i < sections.length - 1 ? ',' : '';
+      res.write(`  ${JSON.stringify(key)}: ${JSON.stringify(rows)}${comma}\n`);
+    }
+
+    res.write('}');
+    res.end();
+    logger.info(`[Admin] Database exported (${req.ip})`);
+  } catch (err) { next(err); }
+});
+
 module.exports = router;

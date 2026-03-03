@@ -124,7 +124,17 @@ function getDensityRule(memberCount) {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function sleep(ms) {
-  return new Promise(r => setTimeout(r, ms));
+  return new Promise((resolve, reject) => {
+    setTimeout(() => {
+      if (scanState.aborting) {
+        const e = new Error('SASS scan aborted for deployment pause');
+        e.isAbort = true;
+        reject(e);
+      } else {
+        resolve();
+      }
+    }, ms);
+  });
 }
 
 function scanKeywords(text) {
@@ -304,6 +314,8 @@ async function fetchUserFollowers(userId) {
 // Polled by GET /admin/sass/scan/status.
 const scanState = {
   running:        false,
+  paused:         false,  // true when paused for deployment
+  aborting:       false,  // set by pauseScan() — next sleep() throws ABORT
   startedAt:      null,
   completedAt:    null,
   phase:          null,   // human-readable current phase name
@@ -1090,9 +1102,61 @@ async function scanFollowerNetwork(sampleSize = 100) {
   return savedCount;
 }
 
+// ─── Pause / Resume ───────────────────────────────────────────────────────────
+
+/**
+ * Save scan state to DB and signal abort.
+ * Called on SIGTERM so the scan can be resumed after the deployment finishes.
+ */
+async function pauseScan() {
+  if (!scanState.running || scanState.aborting) return;
+  logger.info('[SASS] Pausing scan for deployment…');
+
+  const pauseData = {
+    pausedAtPhase:  scanState.phaseNum,
+    phasesComplete: scanState.phasesComplete,
+    results:        scanState.results,
+    startedAt:      scanState.startedAt?.toISOString() || new Date().toISOString(),
+    pausedAt:       new Date().toISOString(),
+  };
+
+  try {
+    await db.run(
+      `INSERT INTO discovery_settings (key, value) VALUES ('sass_paused_scan', $1)
+       ON CONFLICT (key) DO UPDATE SET value = $1`,
+      [JSON.stringify(pauseData)]
+    );
+    logger.info(`[SASS] Scan state saved — will resume from phase ${pauseData.pausedAtPhase}`);
+  } catch (err) {
+    logger.error(`[SASS] Failed to save scan state: ${err.message}`);
+  }
+
+  scanState.aborting = true;
+  scanState.paused   = true;
+  _activity(`Scan paused at Phase ${scanState.phaseNum} — will resume after deployment`, 'info');
+  ws.broadcast('sass:paused', { phaseNum: scanState.phaseNum, phase: scanState.phase });
+}
+
+/** Read saved pause state from DB. Returns null if none. */
+async function checkPausedScan() {
+  try {
+    const row = await db.getOne(
+      "SELECT value FROM discovery_settings WHERE key = 'sass_paused_scan'"
+    );
+    return row ? JSON.parse(row.value) : null;
+  } catch { return null; }
+}
+
+/** Delete saved pause state from DB. */
+async function clearPausedScan() {
+  try {
+    await db.run("DELETE FROM discovery_settings WHERE key = 'sass_paused_scan'");
+  } catch { /* non-critical */ }
+}
+
 // ─── Full Scan ────────────────────────────────────────────────────────────────
 
-async function runFullScan(options = {}) {
+async function runFullScan(options = {}, resumeFrom = null) {
   const {
     groupDensitySample  = 250,
     groupKeywordSample  = 150,
@@ -1104,61 +1168,95 @@ async function runFullScan(options = {}) {
     followerScanSample  = 100,
   } = options;
 
-  if (scanState.running) {
-    throw new Error('A SASS scan is already running');
-  }
+  if (scanState.running) throw new Error('A SASS scan is already running');
+
+  const isResume       = !!resumeFrom;
+  const startFromPhase = resumeFrom?.pausedAtPhase ?? 1;
 
   // Reset state
   scanState.running        = true;
-  scanState.startedAt      = new Date();
+  scanState.paused         = false;
+  scanState.aborting       = false;
+  scanState.startedAt      = isResume ? new Date(resumeFrom.startedAt) : new Date();
   scanState.completedAt    = null;
-  scanState.phase          = null;
-  scanState.phaseNum       = 0;
-  scanState.phasesComplete = [];
+  scanState.phase          = isResume ? `Resuming Phase ${startFromPhase}…` : null;
+  scanState.phaseNum       = isResume ? startFromPhase : 0;
+  scanState.phasesComplete = isResume ? (resumeFrom.phasesComplete || []) : [];
   scanState.results        = {};
   scanState.error          = null;
 
-  logger.info('[SASS v2] Starting full scan');
-  ws.broadcast('sass:scan_start', { totalPhases: 8, startedAt: scanState.startedAt });
-  _activity('Full SASS scan started — 8 phases', 'info');
-
+  // Start with results from completed phases, zeros for the rest
   const results = {
-    groupsByDensity:    0,
-    groupsByKeyword:    0,
-    usersByBio:         0,
-    usersByConnection:  0,
-    usersByCluster:     0,
-    usersByGame:        0,
-    usersByAvatar:      0,
-    usersByFollower:    0,
-    startedAt:          scanState.startedAt,
-    completedAt:        null,
+    groupsByDensity:   0,
+    groupsByKeyword:   0,
+    usersByBio:        0,
+    usersByConnection: 0,
+    usersByCluster:    0,
+    usersByGame:       0,
+    usersByAvatar:     0,
+    usersByFollower:   0,
+    startedAt:         scanState.startedAt,
+    completedAt:       null,
+    ...(isResume ? resumeFrom.results : {}),
   };
 
-  // Helper: sync results into scanState after each phase
   const sync = () => { scanState.results = { ...results }; };
 
+  if (isResume) {
+    logger.info(`[SASS v2] Resuming scan from phase ${startFromPhase}`);
+    _activity(`Resuming scan from Phase ${startFromPhase} — ${scanState.phasesComplete.length} phase(s) already done`, 'info');
+    ws.broadcast('sass:resuming', {
+      fromPhase:      startFromPhase,
+      totalPhases:    8,
+      phasesComplete: scanState.phasesComplete,
+      startedAt:      scanState.startedAt,
+    });
+  } else {
+    await clearPausedScan();
+    logger.info('[SASS v2] Starting full scan');
+    ws.broadcast('sass:scan_start', { totalPhases: 8, startedAt: scanState.startedAt });
+    _activity('Full SASS scan started — 8 phases', 'info');
+  }
+
+  const phases = [
+    { num: 1, name: 'Group Density',     fn: () => analyzeGroupDensity(groupDensitySample),  key: 'groupsByDensity'   },
+    { num: 2, name: 'Group Keywords',    fn: () => scanGroupKeywords(groupKeywordSample),     key: 'groupsByKeyword'   },
+    { num: 3, name: 'Bio / Username',    fn: () => scanUserBios(bioScanSample),               key: 'usersByBio'        },
+    { num: 4, name: 'Friend Network',    fn: () => analyzeUserConnections(connectionSample),  key: 'usersByConnection' },
+    { num: 5, name: 'Cluster Detection', fn: () => detectFriendClusters(clusterSample),       key: 'usersByCluster'    },
+    { num: 6, name: 'Game Creators',     fn: () => scanGameCreators(gameCreatorSample),       key: 'usersByGame'       },
+    { num: 7, name: 'Avatar Items',      fn: () => scanAvatarItems(avatarScanSample),         key: 'usersByAvatar'     },
+    { num: 8, name: 'Follower Network',  fn: () => scanFollowerNetwork(followerScanSample),   key: 'usersByFollower'   },
+  ];
+
   try {
-    results.groupsByDensity   = await _phaseRun(1, 'Group Density',     () => analyzeGroupDensity(groupDensitySample));   sync(); await sleep(2000);
-    results.groupsByKeyword   = await _phaseRun(2, 'Group Keywords',    () => scanGroupKeywords(groupKeywordSample));     sync(); await sleep(2000);
-    results.usersByBio        = await _phaseRun(3, 'Bio / Username',    () => scanUserBios(bioScanSample));               sync(); await sleep(2000);
-    results.usersByConnection = await _phaseRun(4, 'Friend Network',    () => analyzeUserConnections(connectionSample));  sync(); await sleep(2000);
-    results.usersByCluster    = await _phaseRun(5, 'Cluster Detection', () => detectFriendClusters(clusterSample));       sync(); await sleep(2000);
-    results.usersByGame       = await _phaseRun(6, 'Game Creators',     () => scanGameCreators(gameCreatorSample));       sync(); await sleep(2000);
-    results.usersByAvatar     = await _phaseRun(7, 'Avatar Items',      () => scanAvatarItems(avatarScanSample));         sync(); await sleep(2000);
-    results.usersByFollower   = await _phaseRun(8, 'Follower Network',  () => scanFollowerNetwork(followerScanSample));   sync();
+    for (let i = 0; i < phases.length; i++) {
+      const phase = phases[i];
+      if (phase.num < startFromPhase) continue;         // skip already-completed phases
+      if (phase.num > startFromPhase) await sleep(2000); // 2s gap between phases
+      results[phase.key] = await _phaseRun(phase.num, phase.name, phase.fn);
+      sync();
+    }
 
     const cleanup = await cleanupFindings();
 
-    results.completedAt    = new Date();
-    results.cleaned        = cleanup.total;
-    scanState.running      = false;
-    scanState.completedAt  = results.completedAt;
-    scanState.phase        = 'Complete';
-    scanState.results      = { ...results };
+    results.completedAt   = new Date();
+    results.cleaned       = cleanup.total;
+    scanState.running     = false;
+    scanState.completedAt = results.completedAt;
+    scanState.phase       = 'Complete';
+    scanState.results     = { ...results };
+    await clearPausedScan();
     ws.broadcast('sass:scan_complete', { results });
     logger.info('[SASS v2] Full scan complete', results);
   } catch (err) {
+    if (err.isAbort) {
+      // pauseScan() already saved state — just exit cleanly
+      scanState.running  = false;
+      scanState.aborting = false;
+      logger.info('[SASS v2] Scan paused by deployment');
+      return null;
+    }
     scanState.running = false;
     scanState.error   = err.message;
     scanState.phase   = `Failed in phase ${scanState.phaseNum}`;
@@ -1338,6 +1436,8 @@ async function bulkReject(findingIds, reviewedBy) {
 module.exports = {
   runFullScan,
   getScanState,
+  pauseScan,
+  checkPausedScan,
   cleanupFindings,
   analyzeGroupDensity,
   scanGroupKeywords,

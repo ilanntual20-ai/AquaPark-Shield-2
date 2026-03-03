@@ -18,6 +18,8 @@
  *   sass:finding         – new finding saved           { type, targetId, targetName, confidence }
  *   sass:activity        – granular step log           { message, level }
  *   sass:scan_complete   – full scan finished          { results }
+ *   sass:paused          – scan paused for deployment   { phaseNum, phase }
+ *   sass:resuming        – scan resuming after restart  { fromPhase, totalPhases, phasesComplete, startedAt }
  *   sass:scan_error      – scan failed                 { error, phaseNum, phase }
  *   findings:status_change – single finding reviewed  { id, status }
  *   findings:bulk_change   – multiple findings changed {}
@@ -84,6 +86,18 @@ function _updateLiveState(type, data) {
       liveState.sass.running = false;
       liveState.sass.phase   = 'Complete';
       liveState.sass.error   = null;
+      break;
+    case 'sass:paused':
+      liveState.sass.running = false;
+      liveState.sass.phase   = `Paused at Phase ${data.phaseNum}`;
+      break;
+    case 'sass:resuming':
+      liveState.sass.running        = true;
+      liveState.sass.paused         = false;
+      liveState.sass.phase          = `Resuming Phase ${data.fromPhase}…`;
+      liveState.sass.phaseNum       = data.fromPhase;
+      liveState.sass.phasesComplete = data.phasesComplete || [];
+      if (data.startedAt) liveState.sass.startedAt = data.startedAt;
       break;
     case 'sass:scan_error':
       liveState.sass.running = false;

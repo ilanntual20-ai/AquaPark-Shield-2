@@ -515,6 +515,7 @@
     <div class="topbar">
       <h1 id="page-title">Overview</h1>
       <div class="topbar-right">
+        <button class="btn btn-ghost btn-sm" id="export-btn" onclick="exportDatabase()" title="Download full database as JSON">⬇ Export DB</button>
         <button class="btn btn-ghost btn-sm" onclick="refresh()">↺ Refresh</button>
       </div>
     </div>
@@ -1549,6 +1550,58 @@ function handleWsEvent({ type, data }) {
       break;
     }
 
+    case 'sass:paused': {
+      document.getElementById('sass-prog-phase-label').textContent = `Paused at Phase ${data.phaseNum} — resuming after deployment`;
+      const pulse = document.getElementById('sass-prog-pulse');
+      pulse.style.background = 'var(--yellow)';
+      pulse.style.animation  = 'pulse 2s ease-in-out infinite';
+      break;
+    }
+
+    case 'sass:resuming': {
+      // Show progress card with completed phase history restored
+      document.getElementById('sass-progress-card').style.display = 'block';
+      const pulse = document.getElementById('sass-prog-pulse');
+      pulse.style.background = '#00c896';
+      pulse.style.animation  = 'pulse 1.4s ease-in-out infinite';
+
+      const pct = Math.round(((data.fromPhase - 1) / (data.totalPhases || 8)) * 100);
+      document.getElementById('sass-prog-bar').style.width        = Math.max(0, pct) + '%';
+      document.getElementById('sass-prog-count').textContent      = `Phase ${data.fromPhase} / ${data.totalPhases || 8}`;
+      document.getElementById('sass-prog-phase-label').textContent = `Resuming Phase ${data.fromPhase}…`;
+
+      // Replay completed phases
+      const list = document.getElementById('sass-prog-phases');
+      list.innerHTML = '';
+      for (const p of (data.phasesComplete || [])) {
+        const secs = ((p.durationMs || 0) / 1000).toFixed(0);
+        const row  = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px';
+        row.innerHTML = `<span style="color:#00c896">✓</span>
+          <span style="color:var(--text-2);min-width:140px">${esc(p.phase)}</span>
+          <span style="color:var(--muted)">→</span>
+          <span style="color:var(--accent);font-weight:600">${p.result}</span>
+          <span style="color:var(--muted)">found</span>
+          <span style="color:var(--muted);margin-left:auto">${secs}s</span>`;
+        list.appendChild(row);
+      }
+      // Spinner for the current (resuming) phase
+      document.getElementById('sass-prog-active-row')?.remove();
+      const activeRow = document.createElement('div');
+      activeRow.id = 'sass-prog-active-row';
+      activeRow.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px;margin-top:2px';
+      activeRow.innerHTML = `<span style="color:#00c896;animation:pulse 1.4s ease-in-out infinite;display:inline-block">⟳</span>
+        <span style="color:var(--text)">Phase ${data.fromPhase}</span>
+        <span style="color:var(--muted)">resuming…</span>`;
+      list.appendChild(activeRow);
+
+      const resumeBtn = document.getElementById('sass-scan-btn');
+      if (resumeBtn) { resumeBtn.disabled = true; resumeBtn.textContent = 'Scanning…'; }
+      document.getElementById('sass-detail-toggle').style.display = 'block';
+      toast(`SASS scan resuming from Phase ${data.fromPhase}`, 'info');
+      break;
+    }
+
     // ── Group scan events ─────────────────────────────────────────────────
     case 'scan:start':
       toast(`Scan started: "${esc(data.groupName)}"`, 'info');
@@ -1584,6 +1637,43 @@ function _updateScanRow(scanId, text, status) {
       const cell = row.querySelector('.scan-live-count');
       if (cell) cell.textContent = text;
     }
+  }
+}
+
+// ─── Database Export ──────────────────────────────────────────────────────────
+async function exportDatabase() {
+  const btn = document.getElementById('export-btn');
+  btn.disabled    = true;
+  btn.textContent = '⬇ Exporting…';
+
+  try {
+    const res = await fetch('/admin/export', {
+      headers: { 'X-Admin-Key': ADMIN_KEY },
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      toast('Export failed — unauthorized', 'error');
+      return;
+    }
+    if (!res.ok) {
+      toast(`Export failed — HTTP ${res.status}`, 'error');
+      return;
+    }
+
+    const blob = await res.blob();
+    const date = new Date().toISOString().slice(0, 10);
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = `shield-export-${date}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('Export downloaded', 'success');
+  } catch (err) {
+    toast(`Export failed — ${esc(err.message)}`, 'error');
+  } finally {
+    btn.disabled    = false;
+    btn.textContent = '⬇ Export DB';
   }
 }
 
