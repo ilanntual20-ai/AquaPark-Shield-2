@@ -6,7 +6,7 @@ local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
 local API_KEY = "YOUR_API_KEY_HERE"
-local SHIELD_URL = "https://shield.technified.xyz/api/check"
+local SHIELD_URL = "https://your-shield-domain.com/api/check"
 local WEBHOOK_URL = "" -- Leave empty to disable notifications
 
 local function sendWebhook(player, reason)

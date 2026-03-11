@@ -181,7 +181,7 @@ async function handleRequestStatus(interaction) {
       embeds: [new EmbedBuilder()
         .setColor(0x525252)
         .setTitle('<:1444interruption:1476374706855608350> No Request Found')
-        .setDescription('You have not submitted an API key request.\n\nVisit [shield.technified.xyz](https://shield.technified.xyz) to request access.')
+        .setDescription('You have not submitted an API key request.\n\nContact the server administrator to request access.')
       ],
     });
   }

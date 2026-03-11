@@ -82,7 +82,7 @@ npm run dev
    - `DISCORD_BOT_TOKEN` — your bot token
    - `DB_PATH` — `/data/moderation.db`
    - `NODE_ENV` — `production`
-5. Your URL (e.g. `https://technified-shield.up.railway.app`) goes into `TechnifiedShieldClient.lua`
+5. Your URL (e.g. `https://your-app.up.railway.app`) goes into `TechnifiedShieldClient.lua`
 
 ---
 
@@ -179,7 +179,7 @@ All require `X-Admin-Key` header.
 
 ```lua
 local CONFIG = {
-    API_URL  = "https://technified-shield.up.railway.app",
+    API_URL  = "https://your-app.up.railway.app",
     API_KEY  = "ts_your_key_here",
 }
 ```
